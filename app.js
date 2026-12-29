@@ -1,1615 +1,529 @@
 
 import {
-  COUNTRIES,
-  START_YEAR,
-  INITIAL_MINISTERS,
-  MINISTER_ROLES,
-  POLICY_DATA,
-  EVENT_TEMPLATES
+  COUNTRIES, START_YEAR, INITIAL_MINISTERS,
+  MINISTER_ROLES, POLICY_DATA, EVENT_TEMPLATES
 } from "./data.js";
+
+import {
+  initialiseMap, updateMapGameState, markTerritorialChange
+} from "./map.js";
 
 "use strict";
 
-/* =========================================================
-   WORLDSTATE — MAIN GAME ENGINE
-   Local simulation, politics, economy, diplomacy and events.
-   No player accounts. Game saves locally in the browser.
-   ========================================================= */
-
-const SAVE_KEY = "worldstate_save_v1";
-const AI_ENDPOINT = "/api/advisor";
-
-const $ = (id) => document.getElementById(id);
-
-const clamp = (value, min, max) =>
-  Math.max(min, Math.min(max, Number(value) || 0));
-
-const random = (min, max) => Math.random() * (max - min) + min;
-
-const choose = (items) =>
-  items[Math.floor(Math.random() * items.length)];
-
-const escapeHTML = (value) =>
-  String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
-
-const number = (value, decimals = 1) =>
-  Number(value || 0).toFixed(decimals);
-
-const signed = (value, decimals = 1) =>
-  `${value >= 0 ? "+" : ""}${number(value, decimals)}`;
-
-const countryNames = Object.keys(COUNTRIES);
+const $ = id => document.getElementById(id);
+const clamp = (v,min,max) => Math.max(min,Math.min(max,Number(v)||0));
+const rand = (min,max) => Math.random()*(max-min)+min;
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+const SAVE_KEY = "worldstate_save_v2";
 
 let game = null;
-let activeTab = "overview";
 let pendingEvent = null;
+let selectedPolicy = null;
+let mapStarted = false;
+let activeTab = "overview";
 
-/* =========================================================
-   COUNTRY AND GAME INITIALISATION
-   ========================================================= */
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
 
-function createInitialGame(countryCode) {
-  const source = COUNTRIES[countryCode];
+function fmt(v,d=1) { return Number(v||0).toFixed(d); }
+function dateString() {
+  return new Date(game.year,game.month-1,1).toLocaleString("en",{month:"long",year:"numeric"});
+}
+function activity(message) {
+  game.activity.unshift({message,date:dateString()});
+  game.activity = game.activity.slice(0,80);
+}
+function notify(message) {
+  const n=$("notification");
+  if(!n) return;
+  n.textContent=message;
+  n.classList.remove("hidden");
+  clearTimeout(notify.timer);
+  notify.timer=setTimeout(()=>n.classList.add("hidden"),3500);
+}
+function text(id,value) { if($(id)) $(id).textContent=value; }
+function html(id,value) { if($(id)) $(id).innerHTML=value; }
 
-  if (!source) {
-    alert("Please select a valid country.");
-    return null;
-  }
-
-  const country = structuredClone(source);
+function makeGame(code) {
+  const c=COUNTRIES[code];
+  if(!c) return null;
 
   return {
-    version: 1,
-    countryCode,
-    countryName: country.name || countryCode,
-    month: 1,
-    year: START_YEAR,
-    monthNumber: 0,
-
-    leader: country.leader || "Head of Government",
-    role: "Head of Government",
-    party: country.party || "Governing Party",
-
-    economy: {
-      gdp: Number(country.gdp) || 1,
-      inflation: Number(country.inflation) || 2,
-      unemployment: Number(country.unemployment) || 5,
-      debt: Number(country.debt) || 60,
-      budgetBalance: Number(country.budgetBalance) || 0,
-      treasury: Number(country.treasury) || 100,
-      trade: Number(country.trade) || 0,
-      growth: 1.5,
-      investment: 50,
-      publicServices: 60,
-      infrastructure: 50,
-      industry: 50,
-      education: 50,
-      healthcare: 50
+    countryCode:code,countryName:c.name,month:1,year:START_YEAR,monthNumber:0,
+    leader:c.leader,role:"Head of Government",party:c.party,
+    economy:{
+      gdp:c.gdp,inflation:c.inflation,unemployment:c.unemployment,
+      debt:c.debt,approval:c.approval,treasury:c.treasury,trade:c.trade,
+      growth:1.5,budgetBalance:0,publicServices:60,infrastructure:50,
+      industry:50,education:50,healthcare:50
     },
-
-    politics: {
-      approval: Number(country.approval) || 50,
-      stability: Number(country.stability) || 70,
-      parliament: Number(country.parliament) || 50,
-      oppositionStrength: 40,
-      corruption: 20,
-      publicTrust: 50,
-      protests: 0,
-      lastElection: 0,
-      electionCycle: Number(country.electionCycle) || 48,
-      midterm: Boolean(country.midterm),
-      electionResults: [],
-      governmentStatus: "In office"
+    politics:{
+      approval:c.approval,stability:c.stability,parliament:c.parliament,
+      oppositionStrength:40,corruption:20,publicTrust:50,protests:0,
+      lastElection:0,electionCycle:c.electionCycle,midterm:!!c.midterm,
+      governmentStatus:"In office",electionResults:[]
     },
-
-    diplomacy: {
-      relations: structuredClone(country.relations || {}),
-      sanctions: [],
-      tradeAgreements: [],
-      alliances: [],
-      internationalStanding: 50
+    government:{
+      ministers:structuredClone(INITIAL_MINISTERS),
+      budget:{defence:15,healthcare:20,education:15,infrastructure:15,welfare:15,industry:10,reserve:10}
     },
-
-    government: {
-      ministers: structuredClone(INITIAL_MINISTERS || []),
-      budget: {
-        defence: 15,
-        healthcare: 20,
-        education: 15,
-        infrastructure: 15,
-        welfare: 15,
-        industry: 10,
-        reserve: 10
-      }
+    diplomacy:{
+      relations:structuredClone(c.relations||{}),sanctions:[],
+      tradeAgreements:[],internationalStanding:50
     },
-
-    military: {
-      readiness: 55,
-      morale: 65,
-      defenceCapacity: 50,
-      activeConflict: false
-    },
-
-    territories: {
-      controlled: [],
-      disputed: [],
-      lost: []
-    },
-
-    events: [],
-    activity: [
-      `You took office in ${country.name || countryCode}.`,
-      "Your government has begun its first term."
-    ],
-
-    policies: [],
-    flags: {
-      gameOver: false,
-      opposition: false,
-      firstTurn: true
-    }
+    military:{readiness:55,morale:65,defenceCapacity:50},
+    territories:{controlled:[],disputed:[],lost:[]},
+    policies:[],events:[],activity:[],flags:{opposition:false,gameOver:false}
   };
 }
 
 function initialise() {
-  populateCountrySelect();
+  $("countrySelect").innerHTML=Object.entries(COUNTRIES).map(([code,c])=>
+    `<option value="${code}">${esc(c.flag)} ${esc(c.name)}</option>`
+  ).join("");
 
-  $("startButton")?.addEventListener("click", startGame);
-  $("nextTurnButton")?.addEventListener("click", advanceTurn);
-  $("saveGame")?.addEventListener("click", saveGame);
-  $("loadGame")?.addEventListener("click", loadGame);
-  $("newGame")?.addEventListener("click", confirmNewGame);
+  $("countrySelect").addEventListener("change",previewCountry);
+  $("startButton").addEventListener("click",startGame);
+  $("nextTurnButton").addEventListener("click",nextMonth);
+  $("saveGame").addEventListener("click",saveGame);
+  $("loadGame").addEventListener("click",loadGame);
+  $("newGame").addEventListener("click",newGame);
+  $("applyBudget").addEventListener("click",applyBudget);
+  $("sendChat").addEventListener("click",sendChat);
 
-  $("applyBudget")?.addEventListener("click", applyBudget);
-  $("sendChat")?.addEventListener("click", sendAdvisorMessage);
-
-  $("chatInput")?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      sendAdvisorMessage();
-    }
+  $("chatInput").addEventListener("keydown",e=>{
+    if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChat();}
   });
 
-  $("navigation")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-tab]");
-    if (button) switchTab(button.dataset.tab);
+  $("navigation").addEventListener("click",e=>{
+    const button=e.target.closest("[data-tab]");
+    if(button) switchTab(button.dataset.tab);
   });
 
-  document.addEventListener("click", handleDelegatedClicks);
-
-  const saved = localStorage.getItem(SAVE_KEY);
-
-  if (saved) {
-    showNotification("A saved game is available. Select Load Game to continue.");
-  }
-
-  renderCountryPreview();
+  document.addEventListener("click",handleActions);
+  previewCountry();
 }
 
-function populateCountrySelect() {
-  const select = $("countrySelect");
-  if (!select) return;
-
-  select.innerHTML = countryNames.map((code) => {
-    const country = COUNTRIES[code];
-    return `<option value="${escapeHTML(code)}">
-      ${escapeHTML(country.flag || "")} ${escapeHTML(country.name || code)}
-    </option>`;
-  }).join("");
-
-  select.addEventListener("change", renderCountryPreview);
-}
-
-function renderCountryPreview() {
-  const select = $("countrySelect");
-  const preview = $("countryPreview");
-
-  if (!select || !preview) return;
-
-  const country = COUNTRIES[select.value];
-  if (!country) return;
-
-  preview.innerHTML = `
-    <h3>${escapeHTML(country.flag || "")} ${escapeHTML(country.name || select.value)}</h3>
-    <p>${escapeHTML(country.system || "Political system not specified")}</p>
-    <p>Leader: ${escapeHTML(country.leader || "Not specified")}</p>
-    <p>Governing party: ${escapeHTML(country.party || "Not specified")}</p>
-  `;
+function previewCountry() {
+  const c=COUNTRIES[$("countrySelect").value];
+  html("countryPreview",`<h3>${esc(c.flag)} ${esc(c.name)}</h3>
+    <p>${esc(c.system)}</p><p>Leader: ${esc(c.leader)}</p>
+    <p>Governing party: ${esc(c.party)}</p>`);
 }
 
 function startGame() {
-  const code = $("countrySelect")?.value;
-
-  game = createInitialGame(code);
-  if (!game) return;
-
-  activeTab = "overview";
-  pendingEvent = null;
-
-  $("setupScreen")?.classList.add("hidden");
-  $("gameScreen")?.classList.remove("hidden");
-
-  addActivity(`WORLDSTATE simulation started: ${game.countryName}.`);
+  game=makeGame($("countrySelect").value);
+  if(!game) return;
+  pendingEvent=null;selectedPolicy=null;mapStarted=false;
+  $("setupScreen").classList.add("hidden");
+  $("gameScreen").classList.remove("hidden");
+  activity(`You formed a government in ${game.countryName}.`);
   renderAll();
-
-  showNotification(`You are now governing ${game.countryName}.`);
+  notify(`Simulation started: ${game.countryName}`);
 }
-
-/* =========================================================
-   GAME SAVE / LOAD
-   ========================================================= */
 
 function saveGame() {
-  if (!game) {
-    showNotification("There is no active game to save.");
-    return;
-  }
-
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(game));
-    showNotification("Game saved on this device.");
-    addActivity("Game saved.");
-  } catch (error) {
-    console.error(error);
-    showNotification("Unable to save the game.");
-  }
+  if(!game) return;
+  localStorage.setItem(SAVE_KEY,JSON.stringify(game));
+  notify("Game saved.");
 }
-
 function loadGame() {
+  const raw=localStorage.getItem(SAVE_KEY);
+  if(!raw){notify("No saved game found.");return;}
   try {
-    const saved = localStorage.getItem(SAVE_KEY);
+    game=JSON.parse(raw);
+    pendingEvent=null;mapStarted=false;
+    $("setupScreen").classList.add("hidden");
+    $("gameScreen").classList.remove("hidden");
+    renderAll();notify("Saved game loaded.");
+  } catch { notify("Save could not be loaded."); }
+}
+function newGame() {
+  if(!confirm("Start a new simulation?")) return;
+  game=null;pendingEvent=null;mapStarted=false;
+  $("gameScreen").classList.add("hidden");
+  $("setupScreen").classList.remove("hidden");
+}
 
-    if (!saved) {
-      showNotification("No saved game was found.");
-      return;
-    }
-
-    const parsed = JSON.parse(saved);
-
-    if (!parsed.countryCode || !COUNTRIES[parsed.countryCode]) {
-      throw new Error("Invalid save file.");
-    }
-
-    game = parsed;
-    pendingEvent = null;
-
-    $("setupScreen")?.classList.add("hidden");
-    $("gameScreen")?.classList.remove("hidden");
-
-    renderAll();
-    showNotification("Saved game loaded.");
-  } catch (error) {
-    console.error(error);
-    showNotification("The saved game could not be loaded.");
+function switchTab(tab) {
+  if(!game) return;
+  activeTab=tab;
+  document.querySelectorAll(".tab-panel").forEach(p=>p.classList.add("hidden"));
+  $(`tab-${tab}`)?.classList.remove("hidden");
+  document.querySelectorAll("[data-tab]").forEach(b=>
+    b.classList.toggle("active",b.dataset.tab===tab)
+  );
+  if(tab==="map") {
+    if(!mapStarted) {
+      mapStarted=true;
+      initialiseMap(game,(code,name)=>{
+        if(code!==game.countryCode) {
+          text("mapCountryName",name);
+          text("mapCountryInfo",`Foreign country: ${name}. Diplomatic relations can be managed from the diplomacy tab.`);
+        }
+      });
+    } else updateMapGameState(game);
   }
 }
 
-function confirmNewGame() {
-  if (!confirm("Start a new game? Unsaved progress will be lost.")) return;
+function handleActions(e) {
+  const policy=e.target.closest("[data-policy]");
+  if(policy){selectPolicy(policy.dataset.policy);return;}
 
-  game = null;
-  pendingEvent = null;
+  const implement=e.target.closest("#implementPolicy");
+  if(implement){implementPolicy();return;}
 
-  $("gameScreen")?.classList.add("hidden");
-  $("setupScreen")?.classList.remove("hidden");
+  const diplomacy=e.target.closest("[data-diplomacy]");
+  if(diplomacy){diplomaticAction(diplomacy.dataset.diplomacy);return;}
+
+  const eventChoice=e.target.closest("[data-event-choice]");
+  if(eventChoice){resolveEvent(Number(eventChoice.dataset.eventChoice));return;}
+
+  const dismiss=e.target.closest("[data-dismiss]");
+  if(dismiss){dismissMinister(Number(dismiss.dataset.dismiss));return;}
+
+  if(e.target.closest("#appointMinister")){appointMinister();return;}
+
+  const goto=e.target.closest("[data-goto]");
+  if(goto)switchTab(goto.dataset.goto);
 }
 
-/* =========================================================
-   MAIN TURN SYSTEM
-   One turn represents one month.
-   ========================================================= */
-
-function advanceTurn() {
-  if (!game) return;
-
-  if (pendingEvent) {
-    showNotification("Resolve the current event before advancing time.");
-    switchTab("events");
-    return;
-  }
-
-  if (game.flags.gameOver) {
-    showNotification("This game has ended. Start a new game to continue.");
-    return;
-  }
+function nextMonth() {
+  if(!game)return;
+  if(pendingEvent){notify("Resolve the current decision first.");switchTab("events");return;}
+  if(game.flags.gameOver)return;
 
   game.monthNumber++;
   game.month++;
-
-  if (game.month > 12) {
-    game.month = 1;
-    game.year++;
-  }
-
-  game.flags.firstTurn = false;
+  if(game.month>12){game.month=1;game.year++;}
 
   simulateEconomy();
   simulatePolitics();
   simulateDiplomacy();
   simulateMilitary();
-  checkElections();
-  generateRandomEvent();
+  elections();
+  generateMonthlyEvents();
 
-  addActivity(`A new month begins: ${getDateString()}.`);
-
+  activity(`Monthly government report: ${dateString()}.`);
   renderAll();
-  saveGameSilently();
+  localStorage.setItem(SAVE_KEY,JSON.stringify(game));
 }
-
-function getDateString() {
-  const date = new Date(game.year, game.month - 1, 1);
-  return date.toLocaleString("en", {
-    month: "long",
-    year: "numeric"
-  });
-}
-
-/* =========================================================
-   ECONOMY SIMULATION
-   ========================================================= */
 
 function simulateEconomy() {
-  const e = game.economy;
-  const b = game.government.budget;
+  const e=game.economy,b=game.government.budget;
+  const spending=Object.values(b).reduce((a,v)=>a+v,0);
+  const growthBoost=game.policies.reduce((a,p)=>a+p.growth,0);
+  const investment=(b.infrastructure*.009)+(b.education*.006)+(b.industry*.012);
+  e.growth=clamp(1.2+investment+growthBoost-e.inflation*.12-game.diplomacy.sanctions.length*.3+rand(-.3,.3),-8,10);
+  e.gdp*=1+e.growth/1200;
 
-  const spending = Object.values(b).reduce(
-    (total, value) => total + Number(value || 0),
-    0
-  );
+  e.inflation=clamp(e.inflation+(b.welfare*.008+b.infrastructure*.004-b.reserve*.025)+rand(-.12,.12),-1,40);
+  e.unemployment=clamp(e.unemployment-(b.industry*.012+b.infrastructure*.006+e.growth*.05)*.08+rand(-.08,.08),1,35);
 
-  const overspending = spending > 100;
-  const defence = Number(b.defence);
-  const healthcare = Number(b.healthcare);
-  const education = Number(b.education);
-  const infrastructure = Number(b.infrastructure);
-  const welfare = Number(b.welfare);
-  const industry = Number(b.industry);
-  const reserve = Number(b.reserve);
+  const income=e.gdp*.015+e.trade*.002;
+  const costs=e.gdp*(spending/100)*.012;
+  e.budgetBalance=income-costs;
+  e.treasury+=e.budgetBalance;
 
-  const policyEffects = game.policies.reduce((total, policy) => {
-    total.growth += Number(policy.growth || 0);
-    total.approval += Number(policy.approval || 0);
-    return total;
-  }, { growth: 0, approval: 0 });
+  if(e.treasury<0){e.debt+=Math.abs(e.treasury)*.03;e.treasury=0;}
+  else if(e.budgetBalance<0)e.debt+=Math.abs(e.budgetBalance)*.15;
+  else e.debt=Math.max(0,e.debt-e.budgetBalance*.04);
 
-  const investmentEffect = (
-    infrastructure * 0.009 +
-    education * 0.006 +
-    industry * 0.012
-  );
-
-  const growth =
-    1.4 +
-    investmentEffect +
-    policyEffects.growth -
-    e.inflation * 0.12 -
-    (game.diplomacy.sanctions.length * 0.3) +
-    random(-0.35, 0.35);
-
-  e.growth = clamp(growth, -8, 10);
-
-  e.gdp *= 1 + e.growth / 1200;
-
-  const demandPressure =
-    welfare * 0.008 +
-    infrastructure * 0.004 +
-    (overspending ? 0.5 : 0);
-
-  const inflationChange =
-    demandPressure -
-    reserve * 0.025 -
-    (e.inflation > 5 ? 0.08 : 0) +
-    random(-0.12, 0.12);
-
-  e.inflation = clamp(e.inflation + inflationChange, -1, 40);
-
-  const jobCreation =
-    industry * 0.012 +
-    infrastructure * 0.006 +
-    e.growth * 0.05;
-
-  e.unemployment = clamp(
-    e.unemployment - jobCreation * 0.08 + random(-0.08, 0.08),
-    1,
-    35
-  );
-
-  const monthlyIncome =
-    e.gdp * 0.015 +
-    e.trade * 0.002;
-
-  const monthlySpending =
-    e.gdp * (spending / 100) * 0.012;
-
-  const balance = monthlyIncome - monthlySpending;
-
-  e.budgetBalance = balance;
-  e.treasury += balance;
-
-  if (e.treasury < 0) {
-    e.debt += Math.abs(e.treasury) * 0.03;
-    e.treasury = 0;
-  } else if (balance < 0) {
-    e.debt += Math.abs(balance) * 0.15;
-  } else {
-    e.debt = Math.max(0, e.debt - balance * 0.04);
-  }
-
-  e.debt = clamp(e.debt, 0, 300);
-
-  e.publicServices = clamp(
-    e.publicServices +
-    (healthcare - 20) * 0.015 +
-    (education - 15) * 0.01 -
-    random(0, 0.2),
-    0,
-    100
-  );
-
-  e.infrastructure = clamp(
-    e.infrastructure + (infrastructure - 15) * 0.012,
-    0,
-    100
-  );
-
-  e.industry = clamp(
-    e.industry + (industry - 10) * 0.01,
-    0,
-    100
-  );
-
-  e.education = clamp(
-    e.education + (education - 15) * 0.01,
-    0,
-    100
-  );
-
-  e.healthcare = clamp(
-    e.healthcare + (healthcare - 20) * 0.01,
-    0,
-    100
-  );
-
-  if (game.diplomacy.sanctions.length > 0) {
-    e.trade -= game.diplomacy.sanctions.length * 0.15;
-  } else {
-    e.trade += 0.05;
-  }
-
-  e.trade = clamp(e.trade, -100, 100);
+  e.publicServices=clamp(e.publicServices+(b.healthcare-20)*.015+(b.education-15)*.01,0,100);
+  e.infrastructure=clamp(e.infrastructure+(b.infrastructure-15)*.012,0,100);
+  e.industry=clamp(e.industry+(b.industry-10)*.01,0,100);
+  e.education=clamp(e.education+(b.education-15)*.01,0,100);
+  e.healthcare=clamp(e.healthcare+(b.healthcare-20)*.01,0,100);
+  e.trade=clamp(e.trade+(game.diplomacy.sanctions.length?-.15:.05),-100,100);
 }
-
-/* =========================================================
-   POLITICAL SIMULATION
-   ========================================================= */
 
 function simulatePolitics() {
-  const p = game.politics;
-  const e = game.economy;
+  const p=game.politics,e=game.economy;
+  let change=0;
+  if(e.growth>2)change+=.3;
+  if(e.growth<0)change-=.5;
+  if(e.inflation>5)change-=.35;
+  if(e.inflation>10)change-=.5;
+  if(e.unemployment>10)change-=.3;
+  if(e.unemployment<5)change+=.15;
 
-  let approvalChange = 0;
-
-  if (e.growth > 2) approvalChange += 0.3;
-  if (e.growth < 0) approvalChange -= 0.5;
-
-  if (e.inflation > 5) approvalChange -= 0.35;
-  if (e.inflation > 10) approvalChange -= 0.5;
-
-  if (e.unemployment > 10) approvalChange -= 0.3;
-  if (e.unemployment < 5) approvalChange += 0.15;
-
-  if (e.debt > 100) approvalChange -= 0.1;
-
-  approvalChange += game.policies.reduce(
-    (sum, policy) => sum + Number(policy.approval || 0) * 0.08,
-    0
-  );
-
-  approvalChange += random(-0.25, 0.25);
-
-  if (game.flags.opposition) {
-    approvalChange -= 0.1;
-  }
-
-  p.approval = clamp(p.approval + approvalChange, 0, 100);
-
-  const stabilityChange =
-    (p.approval - 50) * 0.008 -
-    p.protests * 0.015 -
-    p.corruption * 0.002 +
-    random(-0.15, 0.15);
-
-  p.stability = clamp(p.stability + stabilityChange, 0, 100);
-
-  p.publicTrust = clamp(
-    p.publicTrust +
-    (p.approval - p.publicTrust) * 0.03 -
-    p.corruption * 0.002,
-    0,
-    100
-  );
-
-  p.protests = clamp(
-    p.protests +
-    (p.approval < 35 ? 1.5 : -0.8) +
-    (e.inflation > 10 ? 0.7 : 0) +
-    random(-0.4, 0.4),
-    0,
-    100
-  );
-
-  if (p.stability < 15 && Math.random() < 0.12) {
-    addActivity("A serious political crisis is developing.");
-    showNotification("Political stability is critically low.");
-  }
+  change+=game.policies.reduce((a,p)=>a+p.approval*.08,0);
+  p.approval=clamp(p.approval+change+rand(-.25,.25),0,100);
+  p.stability=clamp(p.stability+(p.approval-50)*.008-p.protests*.015-p.corruption*.002+rand(-.15,.15),0,100);
+  p.publicTrust=clamp(p.publicTrust+(p.approval-p.publicTrust)*.03-p.corruption*.002,0,100);
+  p.protests=clamp(p.protests+(p.approval<35?1.5:-.8)+(e.inflation>10?.7:0)+rand(-.4,.4),0,100);
 }
-
-/* =========================================================
-   DIPLOMACY SIMULATION
-   ========================================================= */
 
 function simulateDiplomacy() {
-  const relations = game.diplomacy.relations;
-
-  for (const country of Object.keys(relations)) {
-    const value = Number(relations[country]);
-
-    relations[country] = clamp(
-      value + random(-0.15, 0.15),
-      -100,
-      100
-    );
+  for(const code in game.diplomacy.relations) {
+    game.diplomacy.relations[code]=clamp(game.diplomacy.relations[code]+rand(-.15,.15),-100,100);
   }
-
-  game.diplomacy.internationalStanding = clamp(
-    game.diplomacy.internationalStanding -
-    game.diplomacy.sanctions.length * 0.2 +
-    random(-0.15, 0.15),
-    0,
-    100
-  );
+  game.diplomacy.internationalStanding=clamp(game.diplomacy.internationalStanding-game.diplomacy.sanctions.length*.2+rand(-.15,.15),0,100);
 }
-
-/* =========================================================
-   MILITARY SIMULATION
-   ========================================================= */
-
 function simulateMilitary() {
-  const m = game.military;
-  const defence = Number(game.government.budget.defence);
-
-  m.readiness = clamp(
-    m.readiness + (defence - 15) * 0.025 + random(-0.2, 0.2),
-    0,
-    100
-  );
-
-  m.morale = clamp(
-    m.morale +
-    (game.politics.approval - 50) * 0.003 +
-    random(-0.15, 0.15),
-    0,
-    100
-  );
-
-  m.defenceCapacity = clamp(
-    m.defenceCapacity + (defence - 15) * 0.01,
-    0,
-    100
-  );
+  const m=game.military,d=game.government.budget.defence;
+  m.readiness=clamp(m.readiness+(d-15)*.025+rand(-.2,.2),0,100);
+  m.morale=clamp(m.morale+(game.politics.approval-50)*.003+rand(-.15,.15),0,100);
+  m.defenceCapacity=clamp(m.defenceCapacity+(d-15)*.01,0,100);
 }
 
-/* =========================================================
-   ELECTIONS
-   ========================================================= */
-
-function checkElections() {
-  const p = game.politics;
-  const elapsed = game.monthNumber - p.lastElection;
-
-  if (p.midterm && game.countryCode === "USA" && elapsed === 24) {
-    conductMidtermElection();
-    return;
+function elections() {
+  const p=game.politics;
+  const elapsed=game.monthNumber-p.lastElection;
+  if(p.midterm&&game.countryCode==="USA"&&elapsed===24) {
+    const result=clamp(p.approval+rand(-12,12),0,100);
+    p.parliament=clamp(p.parliament+(result<45?-12:5),0,100);
+    activity(`United States midterm election: governing party support ${fmt(result)}%.`);
+    game.events.unshift({title:"Midterm election results",description:`The governing party received an estimated ${fmt(result)}% support in this simulation's midterm assessment.`,date:dateString(),resolved:true});
   }
-
-  if (elapsed >= p.electionCycle) {
-    conductGeneralElection();
+  if(elapsed>=p.electionCycle) {
+    const result=clamp(p.approval+(p.stability-50)*.15+rand(-10,10),0,100);
+    const won=result>=45;
+    p.electionResults.push({year:game.year,result,won});
+    p.lastElection=game.monthNumber;
+    p.governmentStatus=won?"Re-elected":"Defeated";
+    p.parliament=clamp(won?45+result*.45:35+result*.3,5,95);
+    game.flags.opposition=!won;
+    game.role=won?"Head of Government":"Opposition Leader";
+    activity(won?"Your government won the general election.":"Your government lost the general election.");
+    game.events.unshift({title:"General election results",description:won?"Your party retained office.":"Your party lost office and moved into opposition.",date:dateString(),resolved:true});
   }
 }
 
-function conductMidtermElection() {
-  const p = game.politics;
-
-  const result = clamp(
-    p.approval + random(-12, 12),
-    0,
-    100
-  );
-
-  if (result < 45) {
-    p.parliament = clamp(p.parliament - 12, 0, 100);
-    addActivity("Midterm elections weakened the governing party's position.");
-  } else {
-    p.parliament = clamp(p.parliament + 5, 0, 100);
-    addActivity("The governing party performed well in the midterm elections.");
+function generateMonthlyEvents() {
+  const count=2+Math.floor(Math.random()*3);
+  const available=[...EVENT_TEMPLATES];
+  for(let i=0;i<count;i++) {
+    const template=pick(available.length?available:EVENT_TEMPLATES);
+    const event=structuredClone(template);
+    event.date=dateString();
+    event.resolved=false;
+    event.id=crypto.randomUUID();
+    game.events.unshift(event);
   }
-
-  p.electionResults.push({
-    type: "Midterm",
-    year: game.year,
-    result: number(result)
-  });
-
-  showNotification(
-    result < 45
-      ? "Your party suffered losses in the midterms."
-      : "Your party performed well in the midterms."
-  );
+  game.events=game.events.slice(0,60);
+  activity(`${count} new national and international developments were reported.`);
 }
 
-function conductGeneralElection() {
-  const p = game.politics;
+function resolveEvent(index) {
+  if(!pendingEvent)return;
+  const choice=pendingEvent.choices[index];
+  if(!choice)return;
+  const fx=choice.effects||{};
+  game.politics.approval=clamp(game.politics.approval+(fx.approval||0),0,100);
+  game.politics.stability=clamp(game.politics.stability+(fx.stability||0),0,100);
+  game.politics.parliament=clamp(game.politics.parliament+(fx.parliament||0),0,100);
+  game.economy.treasury+=fx.treasury||0;
+  game.economy.inflation=clamp(game.economy.inflation+(fx.inflation||0),-1,40);
+  game.economy.growth=clamp(game.economy.growth+(fx.growth||0),-8,10);
+  game.economy.trade=clamp(game.economy.trade+(fx.trade||0),-100,100);
+  game.diplomacy.internationalStanding=clamp(game.diplomacy.internationalStanding+(fx.standing||0),0,100);
 
-  const result = clamp(
-    p.approval +
-    (p.stability - 50) * 0.15 +
-    random(-10, 10),
-    0,
-    100
-  );
-
-  const won = result >= 45;
-
-  p.electionResults.push({
-    type: "General election",
-    year: game.year,
-    result: number(result),
-    won
-  });
-
-  p.lastElection = game.monthNumber;
-
-  if (won) {
-    p.governmentStatus = "Re-elected";
-    p.parliament = clamp(45 + result * 0.45, 10, 95);
-    game.flags.opposition = false;
-    game.role = "Head of Government";
-
-    addActivity("Your party won the general election and retained power.");
-    showNotification("Election victory. Your government remains in office.");
-  } else {
-    p.governmentStatus = "Defeated";
-    p.parliament = clamp(35 + result * 0.3, 5, 80);
-    game.flags.opposition = true;
-    game.role = "Opposition Leader";
-
-    addActivity("Your party lost the general election. You are now the opposition leader.");
-    showNotification("Election defeat. Your government has lost office.");
-  }
-}
-
-/* =========================================================
-   POLICY SYSTEM
-   ========================================================= */
-
-function applyPolicy(policyKey) {
-  if (!game || game.flags.opposition) {
-    showNotification("You cannot introduce government policy while in opposition.");
-    return;
-  }
-
-  const policy = POLICY_DATA?.[policyKey];
-
-  if (!policy) {
-    showNotification("That policy is not available.");
-    return;
-  }
-
-  if (game.policies.some((item) => item.key === policyKey)) {
-    showNotification("This policy has already been introduced.");
-    return;
-  }
-
-  const cost = Number(policy.cost || 0);
-
-  if (game.economy.treasury < cost) {
-    showNotification("Your government does not have enough treasury funds.");
-    return;
-  }
-
-  game.economy.treasury -= cost;
-
-  game.policies.push({
-    key: policyKey,
-    name: policy.name || policy.title || policyKey,
-    growth: Number(policy.growth || 0),
-    approval: Number(policy.approval || 0),
-    cost
-  });
-
-  addActivity(`Your government introduced ${policy.name || policyKey}.`);
-  showNotification(`${policy.name || "Policy"} introduced.`);
+  pendingEvent.resolved=true;
+  pendingEvent.choice=choice.label;
+  activity(`Decision: ${choice.label}. ${choice.description}`);
+  pendingEvent=null;
   renderAll();
 }
 
-/* =========================================================
-   BUDGET SYSTEM
-   ========================================================= */
+function selectPolicy(key) {
+  const p=POLICY_DATA[key];
+  if(!p)return;
+  selectedPolicy=key;
+  html("policyDetails",`
+    <h3>${esc(p.name)}</h3>
+    <p>${esc(p.description)}</p>
+    <p><strong>Estimated cost:</strong> ${p.cost} treasury units</p>
+    <p><strong>Implementation period:</strong> ${p.duration} months</p>
+    <h4>Potential benefits</h4><ul>${p.benefits.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+    <h4>Risks and challenges</h4><ul>${p.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+    <button id="implementPolicy" class="primary-btn" ${game.flags.opposition?"disabled":""}>INTRODUCE THIS REFORM</button>
+  `);
+}
+
+function implementPolicy() {
+  if(!selectedPolicy||game.flags.opposition)return;
+  const p=POLICY_DATA[selectedPolicy];
+  if(game.policies.some(x=>x.key===selectedPolicy)){notify("This reform has already been introduced.");return;}
+  if(game.economy.treasury<p.cost){notify("Insufficient treasury funds.");return;}
+
+  game.economy.treasury-=p.cost;
+  game.policies.push({
+    key:selectedPolicy,name:p.name,cost:p.cost,duration:p.duration,
+    remaining:p.duration,growth:p.growth,approval:p.approval,
+    effects:structuredClone(p.effects)
+  });
+  activity(`Parliamentary process began for ${p.name}.`);
+  notify(`${p.name} introduced. Implementation has begun.`);
+  selectedPolicy=null;
+  renderAll();
+}
 
 function applyBudget() {
-  if (!game) return;
-
-  if (game.flags.opposition) {
-    showNotification("You cannot change the national budget while in opposition.");
-    return;
-  }
-
-  const fields = [
-    "defence",
-    "healthcare",
-    "education",
-    "infrastructure",
-    "welfare",
-    "industry",
-    "reserve"
-  ];
-
-  const newBudget = {};
-
-  for (const field of fields) {
-    const input = $(`budget-${field}`);
-    newBudget[field] = clamp(input?.value ?? game.government.budget[field], 0, 100);
-  }
-
-  const total = Object.values(newBudget).reduce((sum, value) => sum + value, 0);
-
-  if (total > 100) {
-    showNotification(`Your budget totals ${number(total)}%. It cannot exceed 100%.`);
-    return;
-  }
-
-  game.government.budget = newBudget;
-
-  addActivity("Your government revised its national budget.");
-  showNotification("National budget updated.");
-  renderAll();
+  if(game.flags.opposition){notify("You are in opposition and cannot set the national budget.");return;}
+  const keys=Object.keys(game.government.budget),next={};
+  for(const key of keys)next[key]=Number($(`budget-${key}`)?.value??game.government.budget[key]);
+  const total=Object.values(next).reduce((a,b)=>a+b,0);
+  if(total>100){notify(`Your allocations total ${total}%. Maximum is 100%.`);return;}
+  game.government.budget=next;
+  activity("The government approved a revised national budget.");
+  renderAll();notify("Budget updated.");
 }
-
-/* =========================================================
-   DIPLOMATIC ACTIONS
-   ========================================================= */
 
 function diplomaticAction(action) {
-  if (!game) return;
-
-  if (game.flags.opposition) {
-    showNotification("You cannot conduct official diplomacy while in opposition.");
-    return;
+  if(game.flags.opposition){notify("You cannot conduct official diplomacy while in opposition.");return;}
+  const target=$("diplomacyCountry").value;
+  if(!target||target===game.countryCode)return;
+  const r=game.diplomacy.relations;
+  const current=Number(r[target]??0);
+  if(action==="improve")r[target]=clamp(current+8,-100,100);
+  if(action==="trade"){r[target]=clamp(current+4,-100,100);game.economy.trade+=2;game.diplomacy.tradeAgreements.push(target);}
+  if(action==="condemn")r[target]=clamp(current-7,-100,100);
+  if(action==="sanction"){
+    if(game.diplomacy.sanctions.includes(target)){notify("Already sanctioned.");return;}
+    r[target]=clamp(current-15,-100,100);
+    game.diplomacy.sanctions.push(target);
   }
-
-  const target = $("diplomacyCountry")?.value;
-
-  if (!target || target === game.countryCode) {
-    showNotification("Select another country first.");
-    return;
-  }
-
-  const relations = game.diplomacy.relations;
-  const current = Number(relations[target] ?? 0);
-
-  switch (action) {
-    case "improve":
-      relations[target] = clamp(current + 8, -100, 100);
-      game.diplomacy.internationalStanding = clamp(
-        game.diplomacy.internationalStanding + 1,
-        0,
-        100
-      );
-      addActivity(`You pursued diplomatic engagement with ${target}.`);
-      break;
-
-    case "trade":
-      relations[target] = clamp(current + 4, -100, 100);
-      game.economy.trade += 2;
-      game.diplomacy.tradeAgreements.push(target);
-      addActivity(`You pursued a trade agreement with ${target}.`);
-      break;
-
-    case "condemn":
-      relations[target] = clamp(current - 7, -100, 100);
-      game.politics.approval = clamp(game.politics.approval + 0.5, 0, 100);
-      addActivity(`Your government publicly criticised the actions of ${target}.`);
-      break;
-
-    case "sanction":
-      if (!game.diplomacy.sanctions.includes(target)) {
-        relations[target] = clamp(current - 15, -100, 100);
-        game.diplomacy.sanctions.push(target);
-        game.economy.trade -= 1;
-        addActivity(`Your government imposed sanctions on ${target}.`);
-      } else {
-        showNotification("You have already sanctioned this country.");
-        return;
-      }
-      break;
-
-    default:
-      return;
-  }
-
+  activity(`Diplomatic action "${action}" taken regarding ${COUNTRIES[target].name}.`);
   renderAll();
 }
 
-/* =========================================================
-   EVENTS AND SCENARIOS
-   ========================================================= */
-
-function generateRandomEvent() {
-  if (!Array.isArray(EVENT_TEMPLATES) || EVENT_TEMPLATES.length === 0) {
-    return;
-  }
-
-  if (Math.random() > 0.28) return;
-
-  const template = choose(EVENT_TEMPLATES);
-
-  pendingEvent = {
-    title: template.title || "National development",
-    description: template.description || "A new situation requires your government's attention.",
-    choices: Array.isArray(template.choices) && template.choices.length
-      ? template.choices
-      : [
-          {
-            label: "Respond cautiously",
-            effects: { approval: 1, stability: 1 }
-          },
-          {
-            label: "Take decisive action",
-            effects: { approval: -1, stability: 2 }
-          }
-        ]
-  };
-
-  game.events.unshift({
-    title: pendingEvent.title,
-    description: pendingEvent.description,
-    date: getDateString(),
-    resolved: false
-  });
-
-  addActivity(`New national event: ${pendingEvent.title}.`);
-  switchTab("events");
-  renderEvents();
-}
-
-function resolveEvent(choiceIndex) {
-  if (!pendingEvent || !game) return;
-
-  const choice = pendingEvent.choices[choiceIndex];
-  if (!choice) return;
-
-  const effects = choice.effects || {};
-
-  game.politics.approval = clamp(
-    game.politics.approval + Number(effects.approval || 0),
-    0,
-    100
-  );
-
-  game.politics.stability = clamp(
-    game.politics.stability + Number(effects.stability || 0),
-    0,
-    100
-  );
-
-  game.economy.gdp *= 1 + Number(effects.gdp || 0) / 100;
-  game.economy.inflation = clamp(
-    game.economy.inflation + Number(effects.inflation || 0),
-    -1,
-    40
-  );
-
-  game.economy.treasury += Number(effects.treasury || 0);
-  game.economy.debt = clamp(
-    game.economy.debt + Number(effects.debt || 0),
-    0,
-    300
-  );
-
-  if (effects.trade) {
-    game.economy.trade += Number(effects.trade);
-  }
-
-  if (effects.internationalStanding) {
-    game.diplomacy.internationalStanding = clamp(
-      game.diplomacy.internationalStanding +
-      Number(effects.internationalStanding),
-      0,
-      100
-    );
-  }
-
-  const event = game.events.find((item) =>
-    item.title === pendingEvent.title && !item.resolved
-  );
-
-  if (event) {
-    event.resolved = true;
-    event.choice = choice.label || "Decision made";
-  }
-
-  addActivity(`Decision taken: ${choice.label || "Response"}.`);
-
-  pendingEvent = null;
-  renderAll();
-}
-
-/* =========================================================
-   MINISTERS AND GOVERNMENT
-   ========================================================= */
-
-function dismissMinister(index) {
-  if (!game || game.flags.opposition) return;
-
-  if (!confirm("Dismiss this minister?")) return;
-
-  const minister = game.government.ministers[index];
-  if (!minister) return;
-
-  game.government.ministers.splice(index, 1);
-
-  game.politics.approval = clamp(
-    game.politics.approval - 0.5,
-    0,
-    100
-  );
-
-  addActivity(`${minister.name || "A minister"} was dismissed from the cabinet.`);
+function dismissMinister(i) {
+  if(game.flags.opposition)return;
+  const m=game.government.ministers[i];
+  if(!m)return;
+  game.government.ministers.splice(i,1);
+  activity(`${m.name} was dismissed as Minister of ${m.role}.`);
   renderGovernment();
 }
-
 function appointMinister() {
-  if (!game || game.flags.opposition) return;
-
-  const name = prompt("Enter the new minister's name:");
-  if (!name || !name.trim()) return;
-
-  if (game.government.ministers.length >= 8) {
-    showNotification("Your cabinet is full.");
-    return;
-  }
-
-  const existingRoles = game.government.ministers.map((minister) => minister.role);
-  const availableRole = (MINISTER_ROLES || []).find(
-    (role) => !existingRoles.includes(role)
-  );
-
-  game.government.ministers.push({
-    name: name.trim(),
-    role: availableRole || "Minister without portfolio",
-    competence: Math.round(random(45, 85)),
-    loyalty: Math.round(random(45, 90))
-  });
-
-  addActivity(`${name.trim()} was appointed to the cabinet.`);
+  if(game.flags.opposition||game.government.ministers.length>=8)return;
+  const name=prompt("Minister's name?");
+  if(!name?.trim())return;
+  const roles=game.government.ministers.map(m=>m.role);
+  const role=MINISTER_ROLES.find(r=>!roles.includes(r))||"Minister without portfolio";
+  game.government.ministers.push({name:name.trim(),role,competence:Math.round(rand(45,85)),loyalty:Math.round(rand(45,90))});
   renderGovernment();
 }
 
-/* =========================================================
-   ADVISER — LOCAL FALLBACK AND OPTIONAL AI BACKEND
-   ========================================================= */
+/* EVENTS: clicking a news item opens its full explanation and choices */
+function renderEvents() {
+  const feed=$("eventFeed");
+  if(!feed)return;
+  const pending=game.events.filter(e=>!e.resolved);
+  const news=game.events.filter(e=>e.resolved);
 
-function addChatMessage(sender, message) {
-  const container = $("chatMessages");
-  if (!container) return;
-
-  const element = document.createElement("div");
-  element.className = sender === "user" ? "chat-message user" : "chat-message assistant";
-
-  const label = document.createElement("strong");
-  label.textContent = sender === "user" ? "You" : "WORLDSTATE Adviser";
-
-  const content = document.createElement("p");
-  content.textContent = message;
-
-  element.append(label, content);
-  container.appendChild(element);
-  container.scrollTop = container.scrollHeight;
+  feed.innerHTML=game.events.map(event=>{
+    const open=!event.resolved;
+    return `<article class="panel event-item">
+      <small>${esc(event.category||"DEVELOPMENT")} · ${esc(event.date)}</small>
+      <h3>${esc(event.title)}</h3>
+      <p>${esc(event.description)}</p>
+      ${open?`<div class="event-choices">${event.choices.map((choice,i)=>`
+        <div class="policy-card">
+          <h4>${esc(choice.label)}</h4>
+          <p>${esc(choice.description)}</p>
+          <button class="secondary-btn" data-event-id="${esc(event.id)}" data-event-choice="${i}">CHOOSE THIS RESPONSE</button>
+        </div>`).join("")}</div>`:`<p class="muted">Resolved${event.choice?` · Decision: ${esc(event.choice)}`:""}</p>`}
+    </article>`;
+  }).join("")||"<p>No events recorded.</p>";
 }
-
-async function sendAdvisorMessage() {
-  if (!game) return;
-
-  const input = $("chatInput");
-  const message = input?.value.trim();
-
-  if (!message) return;
-
-  input.value = "";
-  addChatMessage("user", message);
-
-  const status = $("aiStatus");
-  if (status) status.textContent = "Thinking...";
-
-  let answer;
-
-  try {
-    answer = await requestAIAdvice(message);
-  } catch (error) {
-    console.warn("External adviser unavailable:", error);
-    answer = localAdvisor(message);
-  }
-
-  addChatMessage("assistant", answer);
-
-  if (status) {
-    status.textContent = "Local adviser active";
-  }
-}
-
-async function requestAIAdvice(message) {
-  const response = await fetch(AI_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      message,
-      country: game.countryName,
-      date: getDateString(),
-      economy: game.economy,
-      politics: game.politics,
-      diplomacy: game.diplomacy,
-      government: game.government
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error("AI endpoint unavailable.");
-  }
-
-  const data = await response.json();
-
-  if (!data.reply || typeof data.reply !== "string") {
-    throw new Error("Invalid AI response.");
-  }
-
-  return data.reply;
-}
-
-function localAdvisor(message) {
-  const q = message.toLowerCase();
-  const e = game.economy;
-  const p = game.politics;
-
-  if (
-    q.includes("inflation") ||
-    q.includes("prices") ||
-    q.includes("cost of living")
-  ) {
-    return `Your current inflation rate is ${number(e.inflation)}%. Consider a combination of responsible public spending, targeted support for vulnerable households, stronger supply chains and measures that improve productivity. Excessive spending can worsen inflation, while overly aggressive cuts can harm public services and employment.`;
-  }
-
-  if (
-    q.includes("unemployment") ||
-    q.includes("jobs") ||
-    q.includes("employment")
-  ) {
-    return `Unemployment is currently ${number(e.unemployment)}%. Improving employment generally requires private-sector investment, relevant education and training, infrastructure and a predictable business environment. Your industry investment level is ${number(e.industry)} out of 100.`;
-  }
-
-  if (
-    q.includes("debt") ||
-    q.includes("deficit") ||
-    q.includes("budget")
-  ) {
-    return `Your debt level is ${number(e.debt)}% of GDP, and your current budget balance is ${number(e.budgetBalance)}. Review spending priorities, tax capacity and the quality of public investment. Cutting productive investment simply to reduce short-term spending may weaken future growth.`;
-  }
-
-  if (
-    q.includes("approval") ||
-    q.includes("election") ||
-    q.includes("popular")
-  ) {
-    return `Your current approval rating is ${number(p.approval)}%. Economic performance, inflation, employment, public services, political stability and public trust all influence your electoral position.`;
-  }
-
-  if (
-    q.includes("sanction") ||
-    q.includes("diplomacy") ||
-    q.includes("foreign policy")
-  ) {
-    return `Your international standing is ${number(game.diplomacy.internationalStanding)} out of 100. Consider the diplomatic, economic and domestic consequences of each foreign-policy decision. Sanctions can impose costs on the target, but may also affect your trade, businesses and diplomatic relationships.`;
-  }
-
-  if (
-    q.includes("military") ||
-    q.includes("defence") ||
-    q.includes("defense")
-  ) {
-    return `Your military readiness is ${number(game.military.readiness)} out of 100. Defence policy should be assessed alongside national security requirements, fiscal sustainability, diplomacy and the opportunity cost of military spending.`;
-  }
-
-  return `As your adviser, I recommend assessing this decision through five areas: economic impact, public approval, political stability, international relations and long-term consequences. Your current approval is ${number(p.approval)}%, economic growth is ${number(e.growth)}%, and stability is ${number(p.stability)}%. The local adviser is active; connect a secure AI backend to enable more detailed conversational analysis.`;
-}
-
-/* =========================================================
-   ACTIVITY LOG AND NOTIFICATIONS
-   ========================================================= */
-
-function addActivity(message) {
-  if (!game) return;
-
-  game.activity.unshift({
-    message,
-    date: getDateString()
-  });
-
-  game.activity = game.activity.slice(0, 60);
-}
-
-function showNotification(message) {
-  const element = $("notification");
-
-  if (element) {
-    element.textContent = message;
-    element.classList.remove("hidden");
-
-    clearTimeout(showNotification.timeout);
-
-    showNotification.timeout = setTimeout(() => {
-      element.classList.add("hidden");
-    }, 3500);
-  } else {
-    console.info(message);
-  }
-}
-
-function saveGameSilently() {
-  try {
-    if (game) localStorage.setItem(SAVE_KEY, JSON.stringify(game));
-  } catch (error) {
-    console.warn("Autosave failed:", error);
-  }
-}
-
-/* =========================================================
-   NAVIGATION
-   ========================================================= */
-
-function switchTab(tab) {
-  if (!game) return;
-
-  const allowed = [
-    "overview",
-    "government",
-    "economy",
-    "diplomacy",
-    "events",
-    "adviser"
-  ];
-
-  if (!allowed.includes(tab)) return;
-
-  activeTab = tab;
-
-  document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.add("hidden");
-  });
-
-  $(`tab-${tab}`)?.classList.remove("hidden");
-
-  document.querySelectorAll("[data-tab]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === tab);
-  });
-
-  renderCurrentTab();
-}
-
-function renderCurrentTab() {
-  switch (activeTab) {
-    case "overview":
-      renderOverview();
-      break;
-    case "government":
-      renderGovernment();
-      break;
-    case "economy":
-      renderEconomy();
-      break;
-    case "diplomacy":
-      renderDiplomacy();
-      break;
-    case "events":
-      renderEvents();
-      break;
-    case "adviser":
-      break;
-  }
-}
-
-function handleDelegatedClicks(event) {
-  const policyButton = event.target.closest("[data-policy]");
-  if (policyButton) {
-    applyPolicy(policyButton.dataset.policy);
-    return;
-  }
-
-  const diplomacyButton = event.target.closest("[data-diplomacy]");
-  if (diplomacyButton) {
-    diplomaticAction(diplomacyButton.dataset.diplomacy);
-    return;
-  }
-
-  const dismissButton = event.target.closest("[data-dismiss]");
-  if (dismissButton) {
-    dismissMinister(Number(dismissButton.dataset.dismiss));
-    return;
-  }
-
-  const appointButton = event.target.closest("#appointMinister");
-  if (appointButton) {
-    appointMinister();
-    return;
-  }
-
-  const eventChoice = event.target.closest("[data-event-choice]");
-  if (eventChoice) {
-    resolveEvent(Number(eventChoice.dataset.eventChoice));
-    return;
-  }
-
-  const goto = event.target.closest("[data-goto]");
-  if (goto) {
-    switchTab(goto.dataset.goto);
-  }
-}
-
-/* =========================================================
-   RENDERING — ALL GAME SCREENS
-   ========================================================= */
 
 function renderAll() {
-  if (!game) return;
-
-  renderHeader();
-  renderMetrics();
-  renderOverview();
-  renderGovernment();
-  renderEconomy();
-  renderDiplomacy();
-  renderEvents();
-  renderCurrentTab();
+  if(!game)return;
+  text("worldDate",dateString());
+  text("countryHeading",`${COUNTRIES[game.countryCode].flag} ${game.countryName}`);
+  text("leaderHeading",`${game.leader} — ${game.role}`);
+  text("metricGDP",fmt(game.economy.gdp,2));
+  text("metricInflation",fmt(game.economy.inflation)+"%");
+  text("metricUnemployment",fmt(game.economy.unemployment)+"%");
+  text("metricApproval",fmt(game.politics.approval)+"%");
+  text("metricDebt",fmt(game.economy.debt)+"%");
+  text("metricBalance",fmt(game.economy.budgetBalance,2));
+  renderOverview();renderGovernment();renderEconomy();renderDiplomacy();renderEvents();
+  html("activityLog",game.activity.slice(0,25).map(a=>`<div class="activity-item"><small>${esc(a.date)}</small><p>${esc(a.message)}</p></div>`).join(""));
+  if(mapStarted)updateMapGameState(game);
 }
-
-function renderHeader() {
-  if ($("worldDate")) $("worldDate").textContent = getDateString();
-  if ($("dateHeading")) $("dateHeading").textContent = getDateString();
-
-  if ($("countryHeading")) {
-    $("countryHeading").textContent =
-      `${COUNTRIES[game.countryCode]?.flag || ""} ${game.countryName}`;
-  }
-
-  if ($("leaderHeading")) {
-    $("leaderHeading").textContent =
-      `${game.leader} — ${game.role}`;
-  }
-}
-
-function renderMetrics() {
-  const e = game.economy;
-  const p = game.politics;
-
-  setText("metricGDP", number(e.gdp, 2));
-  setText("metricInflation", `${number(e.inflation)}%`);
-  setText("metricUnemployment", `${number(e.unemployment)}%`);
-  setText("metricApproval", `${number(p.approval)}%`);
-  setText("metricDebt", `${number(e.debt)}%`);
-  setText("metricBalance", number(e.budgetBalance, 2));
-  setText("metricTreasury", number(e.treasury, 2));
-  setText("metricTrade", number(e.trade, 1));
-}
-
-function setText(id, value) {
-  const element = $(id);
-  if (element) element.textContent = value;
-}
-
-/* =========================================================
-   OVERVIEW TAB
-   ========================================================= */
 
 function renderOverview() {
-  if (!game) return;
-
-  const e = game.economy;
-  const p = game.politics;
-
-  setHTML("nationalSituation", `
-    <p><strong>Economic growth:</strong> ${number(e.growth)}%</p>
-    <p><strong>Political stability:</strong> ${number(p.stability)}/100</p>
-    <p><strong>Public trust:</strong> ${number(p.publicTrust)}/100</p>
-    <p><strong>Protest level:</strong> ${number(p.protests)}/100</p>
-    <p><strong>Government:</strong> ${escapeHTML(p.governmentStatus)}</p>
-  `);
-
-  setHTML("governmentSummary", `
-    <p><strong>Leader:</strong> ${escapeHTML(game.leader)}</p>
-    <p><strong>Party:</strong> ${escapeHTML(game.party)}</p>
-    <p><strong>Political position:</strong> ${escapeHTML(game.role)}</p>
-    <p><strong>Parliamentary support:</strong> ${number(p.parliament)}%</p>
-  `);
-
-  const latest = game.activity.slice(0, 5);
-
-  setHTML("latestDevelopments", latest.length
-    ? latest.map((item) => `
-        <div class="activity-item">
-          <small>${escapeHTML(item.date || "")}</small>
-          <p>${escapeHTML(item.message || item)}</p>
-        </div>
-      `).join("")
-    : "<p>No recent developments.</p>"
-  );
-
-  setHTML("activityLog", game.activity.slice(0, 20).map((item) => `
-    <div class="activity-item">
-      <small>${escapeHTML(item.date || "")}</small>
-      <p>${escapeHTML(item.message || item)}</p>
-    </div>
-  `).join(""));
-
-  setHTML("politicalSituation", `
-    <p>Approval: ${number(p.approval)}%</p>
-    <p>Stability: ${number(p.stability)}/100</p>
-    <p>Opposition strength: ${number(p.oppositionStrength)}/100</p>
-    <p>Corruption: ${number(p.corruption)}/100</p>
-  `);
-
-  setHTML("electionCalendar", `
-    <p><strong>Next general election:</strong>
-      ${Math.max(0, p.electionCycle - (game.monthNumber - p.lastElection))} months remaining
-    </p>
-    <p><strong>Status:</strong> ${escapeHTML(p.governmentStatus)}</p>
-    ${p.electionResults.slice(-3).map((result) => `
-      <p>${escapeHTML(result.type)} — ${escapeHTML(result.year)}: ${escapeHTML(result.result)}% support</p>
-    `).join("")}
-  `);
+  const e=game.economy,p=game.politics;
+  html("nationalSituation",`<p>Economic growth: ${fmt(e.growth)}%</p><p>Political stability: ${fmt(p.stability)}/100</p><p>Public trust: ${fmt(p.publicTrust)}/100</p><p>Protests: ${fmt(p.protests)}/100</p>`);
+  html("governmentSummary",`<p>Leader: ${esc(game.leader)}</p><p>Party: ${esc(game.party)}</p><p>Position: ${esc(game.role)}</p><p>Parliament: ${fmt(p.parliament)}%</p>`);
+  html("politicalSituation",`<p>Approval: ${fmt(p.approval)}%</p><p>Stability: ${fmt(p.stability)}</p><p>Corruption: ${fmt(p.corruption)}</p><p>Opposition strength: ${fmt(p.oppositionStrength)}</p>`);
+  html("electionCalendar",`<p>Next general election in approximately ${Math.max(0,p.electionCycle-(game.monthNumber-p.lastElection))} months.</p><p>Status: ${esc(p.governmentStatus)}</p>`);
+  html("latestDevelopments",game.activity.slice(0,6).map(a=>`<div class="activity-item"><small>${esc(a.date)}</small><p>${esc(a.message)}</p></div>`).join(""));
 }
-
-/* =========================================================
-   GOVERNMENT TAB
-   ========================================================= */
 
 function renderGovernment() {
-  if (!game) return;
-
-  const ministers = game.government.ministers || [];
-
-  setHTML("ministerList", ministers.map((minister, index) => `
-    <div class="minister">
-      <strong>${escapeHTML(minister.role || "Minister")}</strong>
-      <span>${escapeHTML(minister.name || "Unnamed")}</span>
-      <div class="status-row">
-        <span>Competence</span>
-        <strong>${number(minister.competence, 0)}</strong>
-      </div>
-      <div class="status-row">
-        <span>Loyalty</span>
-        <strong>${number(minister.loyalty, 0)}</strong>
-      </div>
-      ${game.flags.opposition ? "" : `
-        <button class="danger-btn" data-dismiss="${index}">Dismiss</button>
-      `}
-    </div>
-  `).join("") + (
-    !game.flags.opposition && ministers.length < 8
-      ? `<button class="secondary-btn" id="appointMinister">APPOINT MINISTER</button>`
-      : ""
-  ));
-
-  setHTML("parliamentInfo", `
-    <p><strong>Parliamentary support:</strong> ${number(game.politics.parliament)}%</p>
-    <p><strong>Opposition strength:</strong> ${number(game.politics.oppositionStrength)}%</p>
-    <p><strong>Government status:</strong> ${escapeHTML(game.politics.governmentStatus)}</p>
-  `);
+  html("ministerList",game.government.ministers.map((m,i)=>`
+    <div class="minister"><strong>${esc(m.role)}</strong><p>${esc(m.name)}</p>
+    <p>Competence: ${m.competence} · Loyalty: ${m.loyalty}</p>
+    ${game.flags.opposition?"":`<button class="danger-btn" data-dismiss="${i}">Dismiss</button>`}</div>
+  `).join("")+(!game.flags.opposition&&game.government.ministers.length<8?'<button id="appointMinister" class="secondary-btn">APPOINT MINISTER</button>':""));
+  html("parliamentInfo",`<p>Parliamentary support: ${fmt(game.politics.parliament)}%</p><p>Government status: ${esc(game.politics.governmentStatus)}</p>`);
+  html("policyList",Object.entries(POLICY_DATA).map(([key,p])=>`
+    <div class="policy-card"><h4>${esc(p.name)}</h4><p>${esc(p.description)}</p>
+    <button class="secondary-btn" data-policy="${key}">VIEW REFORM</button></div>`).join(""));
 }
-
-/* =========================================================
-   ECONOMY TAB
-   ========================================================= */
 
 function renderEconomy() {
-  if (!game) return;
-
-  const e = game.economy;
-
-  setHTML("economicOutlook", `
-    <p><strong>GDP:</strong> ${number(e.gdp, 2)}</p>
-    <p><strong>Growth:</strong> ${number(e.growth)}%</p>
-    <p><strong>Inflation:</strong> ${number(e.inflation)}%</p>
-    <p><strong>Unemployment:</strong> ${number(e.unemployment)}%</p>
-    <p><strong>Debt:</strong> ${number(e.debt)}%</p>
-    <p><strong>Public services:</strong> ${number(e.publicServices)}/100</p>
-    <p><strong>Infrastructure:</strong> ${number(e.infrastructure)}/100</p>
-    <p><strong>Industry:</strong> ${number(e.industry)}/100</p>
-  `);
-
-  const sectors = [
-    ["Infrastructure", e.infrastructure],
-    ["Industry", e.industry],
-    ["Education", e.education],
-    ["Healthcare", e.healthcare],
-    ["Public services", e.publicServices]
-  ];
-
-  setHTML("sectorList", sectors.map(([name, value]) => `
-    <div class="sector-item">
-      <div class="status-row">
-        <span>${name}</span>
-        <strong>${number(value)}/100</strong>
-      </div>
-      <div class="progress-track">
-        <div class="progress-fill" style="width:${clamp(value, 0, 100)}%"></div>
-      </div>
-    </div>
-  `).join(""));
-
-  renderBudgetControls();
+  const e=game.economy;
+  html("economicOutlook",`<p>GDP index: ${fmt(e.gdp,2)}</p><p>Growth: ${fmt(e.growth)}%</p><p>Inflation: ${fmt(e.inflation)}%</p><p>Unemployment: ${fmt(e.unemployment)}%</p><p>Debt: ${fmt(e.debt)}%</p><p>Treasury: ${fmt(e.treasury)}</p>`);
+  const sectors=[["Infrastructure",e.infrastructure],["Industry",e.industry],["Education",e.education],["Healthcare",e.healthcare],["Public services",e.publicServices]];
+  html("sectorList",sectors.map(([name,v])=>`<p>${name}: ${fmt(v)}/100</p><div class="progress-track"><div class="progress-fill" style="width:${clamp(v,0,100)}%"></div></div>`).join(""));
+  html("budgetControls",Object.entries(game.government.budget).map(([key,v])=>`
+    <label class="budget-control"><span>${esc(key)}</span><strong id="budget-value-${key}">${v}%</strong>
+    <input type="range" min="0" max="50" step="1" id="budget-${key}" value="${v}" ${game.flags.opposition?"disabled":""}></label>`).join(""));
+  Object.keys(game.government.budget).forEach(k=>$(`budget-${k}`)?.addEventListener("input",e=>text(`budget-value-${k}`,e.target.value+"%")));
 }
-
-function renderBudgetControls() {
-  const container = $("budgetControls");
-  if (!container) return;
-
-  const labels = {
-    defence: "Defence",
-    healthcare: "Healthcare",
-    education: "Education",
-    infrastructure: "Infrastructure",
-    welfare: "Welfare",
-    industry: "Industry",
-    reserve: "Reserve"
-  };
-
-  container.innerHTML = Object.entries(game.government.budget).map(
-    ([key, value]) => `
-      <label class="budget-control">
-        <span>${labels[key] || key}</span>
-        <strong id="budget-value-${key}">${number(value, 0)}%</strong>
-        <input
-          type="range"
-          min="0"
-          max="50"
-          step="1"
-          id="budget-${key}"
-          value="${clamp(value, 0, 50)}"
-          ${game.flags.opposition ? "disabled" : ""}
-        >
-      </label>
-    `
-  ).join("");
-
-  Object.keys(game.government.budget).forEach((key) => {
-    const input = $(`budget-${key}`);
-    input?.addEventListener("input", () => {
-      setText(`budget-value-${key}`, `${input.value}%`);
-    });
-  });
-}
-
-/* =========================================================
-   DIPLOMACY TAB
-   ========================================================= */
 
 function renderDiplomacy() {
-  if (!game) return;
-
-  const select = $("diplomacyCountry");
-
-  if (select) {
-    const previous = select.value;
-
-    select.innerHTML = countryNames
-      .filter((code) => code !== game.countryCode)
-      .map((code) => `
-        <option value="${escapeHTML(code)}">
-          ${escapeHTML(COUNTRIES[code].flag || "")}
-          ${escapeHTML(COUNTRIES[code].name || code)}
-        </option>
-      `).join("");
-
-    if (previous && previous !== game.countryCode) {
-      select.value = previous;
-    }
-  }
-
-  const relations = game.diplomacy.relations;
-
-  setHTML("diplomacyList", Object.entries(relations).map(([code, value]) => {
-    const name = COUNTRIES[code]?.name || code;
-    const relation = Number(value);
-
-    let status = "Neutral";
-    if (relation >= 50) status = "Strong relations";
-    else if (relation >= 20) status = "Friendly";
-    else if (relation <= -50) status = "Hostile";
-    else if (relation <= -20) status = "Strained";
-
-    return `
-      <div class="diplomacy-item">
-        <strong>${escapeHTML(name)}</strong>
-        <span>${escapeHTML(status)}</span>
-        <span>Relationship: ${number(relation)}/100</span>
-      </div>
-    `;
-  }).join("") || "<p>No diplomatic relationships recorded.</p>");
-
-  setText(
-    "internationalStanding",
-    `${number(game.diplomacy.internationalStanding)}/100`
-  );
-
-  setHTML("sanctionsList", game.diplomacy.sanctions.length
-    ? game.diplomacy.sanctions.map((code) => `
-        <p>${escapeHTML(COUNTRIES[code]?.name || code)}</p>
-      `).join("")
-    : "<p>No active sanctions imposed by your government.</p>"
-  );
+  const select=$("diplomacyCountry"),old=select.value;
+  select.innerHTML=Object.entries(COUNTRIES).filter(([code])=>code!==game.countryCode).map(([code,c])=>`<option value="${code}">${esc(c.flag)} ${esc(c.name)}</option>`).join("");
+  if(old&&old!==game.countryCode)select.value=old;
+  html("diplomacyList",Object.entries(game.diplomacy.relations).map(([code,v])=>`<div class="diplomacy-item"><strong>${esc(COUNTRIES[code]?.name||code)}</strong><p>Relationship: ${fmt(v)}/100</p></div>`).join(""));
+  text("internationalStanding",fmt(game.diplomacy.internationalStanding)+"/100");
+  html("sanctionsList",game.diplomacy.sanctions.map(c=>`<p>${esc(COUNTRIES[c]?.name||c)}</p>`).join("")||"<p>No active sanctions.</p>");
 }
 
-/* =========================================================
-   EVENTS TAB
-   ========================================================= */
-
-function renderEvents() {
-  if (!game) return;
-
-  const feed = $("eventFeed");
-  if (!feed) return;
-
-  let html = "";
-
-  if (pendingEvent) {
-    html += `
-      <div class="panel event-panel">
-        <h3>${escapeHTML(pendingEvent.title)}</h3>
-        <p>${escapeHTML(pendingEvent.description)}</p>
-        <h4>Choose your response</h4>
-        <div class="event-choices">
-          ${pendingEvent.choices.map((choice, index) => `
-            <button
-              class="secondary-btn"
-              data-event-choice="${index}"
-            >
-              ${escapeHTML(choice.label || `Option ${index + 1}`)}
-            </button>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  html += game.events.map((event) => `
-    <div class="event-item">
-      <small>${escapeHTML(event.date || "")}</small>
-      <h4>${escapeHTML(event.title)}</h4>
-      <p>${escapeHTML(event.description)}</p>
-      <p><strong>Status:</strong> ${event.resolved ? "Resolved" : "Awaiting decision"}</p>
-      ${event.choice ? `<p><strong>Decision:</strong> ${escapeHTML(event.choice)}</p>` : ""}
-    </div>
-  `).join("");
-
-  feed.innerHTML = html || "<p>No major events have occurred yet.</p>";
+function sendMessage(sender,message) {
+  const el=document.createElement("div");
+  el.className=`chat-message ${sender}`;
+  const strong=document.createElement("strong");strong.textContent=sender==="user"?"You":"WORLDSTATE Adviser";
+  const p=document.createElement("p");p.textContent=message;
+  el.append(strong,p);$("chatMessages").append(el);$("chatMessages").scrollTop=$("chatMessages").scrollHeight;
 }
 
-/* =========================================================
-   START THE APPLICATION
-   ========================================================= */
+async function sendChat() {
+  const input=$("chatInput"),message=input.value.trim();
+  if(!message)return;
+  input.value="";sendMessage("user",message);text("aiStatus","Thinking...");
+  try {
+    const response=await fetch("/api/advisor",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+      message,country:game.countryName,date:dateString(),
+      economy:game.economy,politics:game.politics,diplomacy:game.diplomacy,
+      policies:game.policies,events:game.events.slice(0,8)
+    })});
+    if(!response.ok)throw new Error("AI backend unavailable");
+    const data=await response.json();
+    sendMessage("assistant",data.reply);
+    text("aiStatus","AI connected");
+  } catch(error) {
+    sendMessage("assistant",localAdvice(message));
+    text("aiStatus","Local fallback — AI backend not connected");
+  }
+}
 
-document.addEventListener("DOMContentLoaded", initialise);
+function localAdvice(message) {
+  const q=message.toLowerCase(),e=game.economy,p=game.politics;
+  if(q.includes("education"))return `Education is currently ${fmt(e.education)}/100. The National Education Reform costs ${POLICY_DATA.education.cost} treasury units and takes ${POLICY_DATA.education.duration} months in this simulation.`;
+  if(q.includes("inflation"))return `Inflation is ${fmt(e.inflation)}%. Consider supply-side improvements, targeted household support and carefully managed public spending.`;
+  if(q.includes("debt")||q.includes("budget"))return `Debt is ${fmt(e.debt)}% of GDP. Your current budget balance is ${fmt(e.budgetBalance)}. Review spending priorities and the quality of public investment.`;
+  if(q.includes("election")||q.includes("approval"))return `Approval is ${fmt(p.approval)}%, with parliamentary support at ${fmt(p.parliament)}%. Economic performance and public trust will influence your electoral position.`;
+  return `Your government currently has ${fmt(p.approval)}% approval and ${fmt(p.stability)}/100 stability. Assess this decision's fiscal, political, diplomatic and long-term consequences. The external AI service is not connected yet.`;
+}
+
+document.addEventListener("DOMContentLoaded",initialise);
