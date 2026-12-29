@@ -1,0 +1,289 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080e19">
+<title>WORLDSTATE</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">WORLD<span>STATE</span></div>
+  <div class="top-status">
+    <span id="worldDate">JANUARY 2026</span>
+    <span class="live-dot"></span>
+    <span>SIMULATION</span>
+  </div>
+</header>
+
+<main id="setupScreen" class="setup-screen">
+  <div class="hero">
+    <div class="eyebrow">GLOBAL GOVERNANCE SIMULATOR</div>
+    <h1>THE WORLD IS<br><span>IN YOUR HANDS.</span></h1>
+    <p>
+      Lead a nation. Shape its economy. Manage political crises.
+      Negotiate with world powers. Build your legacy.
+    </p>
+  </div>
+
+  <section class="setup-card">
+    <div class="section-heading">ESTABLISH YOUR GOVERNMENT</div>
+    <label for="countrySelect">Choose your country</label>
+    <select id="countrySelect"></select>
+
+    <div class="setup-note">
+      Every country begins with different political, economic
+      and diplomatic circumstances.
+    </div>
+
+    <button id="startButton" class="primary-btn full">
+      ESTABLISH GOVERNMENT →
+    </button>
+  </section>
+</main>
+
+<main id="gameScreen" class="hidden">
+
+  <div class="welcome-row">
+    <div>
+      <div class="eyebrow">NATIONAL GOVERNMENT</div>
+      <h1 id="countryHeading">France</h1>
+      <div id="leaderHeading" class="muted">Head of government</div>
+    </div>
+    <div class="turn-box">
+      <span class="muted">CURRENT DATE</span>
+      <strong id="dateHeading">January 2026</strong>
+      <button id="nextTurnButton" class="primary-btn">
+        NEXT MONTH →
+      </button>
+    </div>
+  </div>
+
+  <nav class="navigation" id="navigation">
+    <button class="nav-btn active" data-tab="overview">Overview</button>
+    <button class="nav-btn" data-tab="government">Government</button>
+    <button class="nav-btn" data-tab="economy">Economy</button>
+    <button class="nav-btn" data-tab="diplomacy">Diplomacy</button>
+    <button class="nav-btn" data-tab="events">World events</button>
+    <button class="nav-btn" data-tab="advisor">AI adviser</button>
+  </nav>
+
+  <!-- OVERVIEW -->
+  <section class="tab-panel" id="tab-overview">
+
+    <div class="section-heading">NATIONAL PERFORMANCE</div>
+    <div class="metrics-grid">
+      <article class="metric-card">
+        <div class="metric-label">GDP GROWTH</div>
+        <div class="metric-number" id="metricGDP">0%</div>
+        <div class="metric-foot">Annual growth</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">INFLATION</div>
+        <div class="metric-number" id="metricInflation">0%</div>
+        <div class="metric-foot">Annual rate</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">UNEMPLOYMENT</div>
+        <div class="metric-number" id="metricUnemployment">0%</div>
+        <div class="metric-foot">Labour market</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">PUBLIC APPROVAL</div>
+        <div class="metric-number" id="metricApproval">0%</div>
+        <div class="metric-foot">Government support</div>
+      </article>
+    </div>
+
+    <div class="dashboard-grid">
+      <article class="panel">
+        <div class="panel-header">
+          <h2>National situation</h2>
+          <span class="small-tag">OVERVIEW</span>
+        </div>
+        <div id="nationalSituation"></div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Current government</h2>
+        </div>
+        <div id="governmentSummary"></div>
+      </article>
+
+      <article class="panel wide">
+        <div class="panel-header">
+          <h2>Latest developments</h2>
+          <button class="text-btn" data-goto="events">ALL EVENTS →</button>
+        </div>
+        <div id="latestDevelopments"></div>
+      </article>
+
+      <article class="panel wide">
+        <div class="panel-header">
+          <h2>Government activity</h2>
+        </div>
+        <div id="activityLog"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- GOVERNMENT -->
+  <section class="tab-panel hidden" id="tab-government">
+    <div class="section-heading">DOMESTIC POLITICS</div>
+    <div class="dashboard-grid">
+      <article class="panel">
+        <h2>Political situation</h2>
+        <div id="politicalSituation"></div>
+      </article>
+      <article class="panel">
+        <h2>Election calendar</h2>
+        <div id="electionCalendar"></div>
+      </article>
+      <article class="panel wide">
+        <h2>Cabinet of ministers</h2>
+        <div id="ministerList" class="minister-grid"></div>
+      </article>
+      <article class="panel wide">
+        <h2>Parliament and legislation</h2>
+        <p>Introduce legislation and assess your government's ability to pass it.</p>
+        <div id="parliamentInfo"></div>
+        <div class="action-grid">
+          <button class="secondary-btn" data-policy="infrastructure">
+            Infrastructure bill
+          </button>
+          <button class="secondary-btn" data-policy="education">
+            Education reform
+          </button>
+          <button class="secondary-btn" data-policy="healthcare">
+            Healthcare reform
+          </button>
+          <button class="secondary-btn" data-policy="industry">
+            Industrial development bill
+          </button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ECONOMY -->
+  <section class="tab-panel hidden" id="tab-economy">
+    <div class="section-heading">NATIONAL ECONOMY</div>
+    <div class="metrics-grid">
+      <article class="metric-card">
+        <div class="metric-label">NATIONAL DEBT</div>
+        <div class="metric-number" id="metricDebt">0%</div>
+        <div class="metric-foot">Debt / GDP</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">BUDGET BALANCE</div>
+        <div class="metric-number" id="metricBalance">0%</div>
+        <div class="metric-foot">Of GDP annually</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">TREASURY</div>
+        <div class="metric-number" id="metricTreasury">0</div>
+        <div class="metric-foot">Illustrative fiscal reserve</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">TRADE BALANCE</div>
+        <div class="metric-number" id="metricTrade">0%</div>
+        <div class="metric-foot">Of GDP</div>
+      </article>
+    </div>
+
+    <div class="dashboard-grid">
+      <article class="panel">
+        <h2>Fiscal policy</h2>
+        <div id="budgetControls"></div>
+        <button class="primary-btn" id="applyBudget">
+          IMPLEMENT FISCAL POLICY
+        </button>
+      </article>
+      <article class="panel">
+        <h2>Economic sectors</h2>
+        <div id="sectorList"></div>
+      </article>
+      <article class="panel wide">
+        <h2>Economic outlook</h2>
+        <div id="economicOutlook"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- DIPLOMACY -->
+  <section class="tab-panel hidden" id="tab-diplomacy">
+    <div class="section-heading">FOREIGN AFFAIRS</div>
+    <div class="dashboard-grid">
+      <article class="panel wide">
+        <h2>International relationships</h2>
+        <p>Relationship scores represent the model's estimate of bilateral relations.</p>
+        <div id="diplomacyList"></div>
+      </article>
+      <article class="panel">
+        <h2>Diplomatic actions</h2>
+        <label>Choose a country</label>
+        <select id="diplomacyCountry"></select>
+        <div class="action-grid vertical">
+          <button class="secondary-btn" data-diplomacy="improve">Propose cooperation</button>
+          <button class="secondary-btn" data-diplomacy="trade">Negotiate trade</button>
+          <button class="secondary-btn" data-diplomacy="condemn">Issue diplomatic condemnation</button>
+          <button class="secondary-btn" data-diplomacy="sanction">Introduce sanctions</button>
+        </div>
+      </article>
+      <article class="panel">
+        <h2>International standing</h2>
+        <div id="internationalStanding"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- EVENTS -->
+  <section class="tab-panel hidden" id="tab-events">
+    <div class="section-heading">INTERNATIONAL AND DOMESTIC DEVELOPMENTS</div>
+    <div id="eventFeed"></div>
+  </section>
+
+  <!-- AI ADVISER -->
+  <section class="tab-panel hidden" id="tab-advisor">
+    <div class="section-heading">EXECUTIVE POLICY ADVISER</div>
+    <div class="dashboard-grid">
+      <article class="panel wide">
+        <div class="panel-header">
+          <h2>Government AI</h2>
+          <span id="aiStatus" class="small-tag">LOCAL ENGINE</span>
+        </div>
+        <p>
+          Discuss policies, request economic assessments, ask about
+          international relations or issue government instructions.
+          You must approve proposals before they change the simulation.
+        </p>
+        <div id="chatMessages" class="chat-messages"></div>
+        <div class="chat-entry">
+          <input id="chatInput" placeholder="What should our government do?">
+          <button class="primary-btn" id="sendChat">SEND</button>
+        </div>
+        <div class="muted tiny">
+          AI suggestions do not automatically change the simulation.
+          You approve each policy before implementation.
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <div class="bottom-controls">
+    <button class="secondary-btn" id="saveGame">SAVE GAME</button>
+    <button class="secondary-btn" id="loadGame">LOAD GAME</button>
+    <button class="danger-btn" id="newGame">NEW GOVERNMENT</button>
+  </div>
+
+</main>
+
+<div id="notification" class="notification hidden"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
