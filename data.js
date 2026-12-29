@@ -2,456 +2,141 @@
 export const START_YEAR = 2026;
 
 export const COUNTRIES = {
-  France: {
-    flag:"🇫🇷",
-    leader:"President",
-    system:"Semi-presidential republic",
-    party:"National Unity Coalition",
-    gdp:1.1,
-    inflation:1.8,
-    unemployment:7.5,
-    approval:54,
-    debt:112,
-    budgetBalance:-5.5,
-    treasury:100,
-    trade:0.5,
-    stability:82,
-    parliament:56,
-    electionCycle:60,
-    midterm:false,
-    relations:{Germany:88,UK:82,USA:82,China:50,Russia:15,Jordan:70,Qatar:70,Palestine:75,Lebanon:65,Syria:30}
-  },
-
-  Germany: {
-    flag:"🇩🇪",
-    leader:"Chancellor",
-    system:"Federal parliamentary republic",
-    party:"Federal Coalition",
-    gdp:0.8,
-    inflation:2,
-    unemployment:6,
-    approval:57,
-    debt:65,
-    budgetBalance:-2.5,
-    treasury:100,
-    trade:5,
-    stability:90,
-    parliament:58,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:88,UK:80,USA:85,China:50,Russia:15,Jordan:65,Qatar:70,Palestine:65,Lebanon:60,Syria:25}
-  },
-
-  "United States": {
-    flag:"🇺🇸",
-    leader:"President",
-    system:"Federal presidential republic",
-    party:"Governing Party",
-    gdp:2.1,
-    inflation:2.5,
-    unemployment:4.2,
-    approval:52,
-    debt:120,
-    budgetBalance:-6,
-    treasury:100,
-    trade:-2,
-    stability:82,
-    parliament:52,
-    electionCycle:48,
-    midterm:true,
-    relations:{France:82,Germany:85,UK:92,China:30,Russia:12,Jordan:75,Qatar:75,Palestine:40,Lebanon:55,Syria:20}
-  },
-
-  "United Kingdom": {
-    flag:"🇬🇧",
-    leader:"Prime Minister",
-    system:"Parliamentary constitutional monarchy",
-    party:"Governing Parliamentary Party",
-    gdp:1.2,
-    inflation:2.5,
-    unemployment:4.5,
-    approval:48,
-    debt:100,
-    budgetBalance:-4,
-    treasury:100,
-    trade:-1,
-    stability:85,
-    parliament:55,
-    electionCycle:60,
-    midterm:false,
-    relations:{France:82,Germany:80,USA:92,China:45,Russia:10,Jordan:70,Qatar:75,Palestine:55,Lebanon:55,Syria:20}
-  },
-
-  Jordan: {
-    flag:"🇯🇴",
-    leader:"Prime Minister",
-    system:"Constitutional monarchy",
-    party:"National Government",
-    gdp:2.5,
-    inflation:2,
-    unemployment:21,
-    approval:56,
-    debt:90,
-    budgetBalance:-5,
-    treasury:100,
-    trade:-8,
-    stability:77,
-    parliament:55,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:70,Germany:65,USA:80,UK:75,China:70,Russia:45,Qatar:85,Palestine:95,Lebanon:80,Syria:60}
-  },
-
-  Qatar: {
-    flag:"🇶🇦",
-    leader:"Emir",
-    system:"Monarchy",
-    party:"Royal Government",
-    gdp:2.8,
-    inflation:1.8,
-    unemployment:0.2,
-    approval:80,
-    debt:45,
-    budgetBalance:5,
-    treasury:100,
-    trade:20,
-    stability:94,
-    parliament:80,
-    electionCycle:0,
-    midterm:false,
-    relations:{France:70,Germany:70,USA:85,UK:80,China:90,Russia:65,Jordan:85,Palestine:98,Lebanon:85,Syria:65}
-  },
-
-  Palestine: {
-    flag:"🇵🇸",
-    leader:"President",
-    system:"Presidential republic",
-    party:"National Administration",
-    gdp:1,
-    inflation:3,
-    unemployment:25,
-    approval:55,
-    debt:70,
-    budgetBalance:-7,
-    treasury:30,
-    trade:-15,
-    stability:35,
-    parliament:45,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:75,Germany:65,USA:35,UK:55,China:75,Russia:65,Jordan:95,Qatar:98,Lebanon:85,Syria:70}
-  },
-
-  Lebanon: {
-    flag:"🇱🇧",
-    leader:"Prime Minister",
-    system:"Parliamentary republic",
-    party:"National Coalition",
-    gdp:-1,
-    inflation:15,
-    unemployment:15,
-    approval:28,
-    debt:150,
-    budgetBalance:-8,
-    treasury:25,
-    trade:-10,
-    stability:30,
-    parliament:45,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:70,Germany:65,USA:45,UK:55,China:65,Russia:55,Jordan:80,Qatar:85,Palestine:85,Syria:45}
-  },
-
-  Syria: {
-    flag:"🇸🇾",
-    leader:"Head of State",
-    system:"Transitional republic",
-    party:"Transitional Administration",
-    gdp:1,
-    inflation:12,
-    unemployment:20,
-    approval:40,
-    debt:90,
-    budgetBalance:-8,
-    treasury:20,
-    trade:-12,
-    stability:28,
-    parliament:40,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:30,Germany:30,USA:25,UK:30,China:65,Russia:65,Jordan:60,Qatar:65,Palestine:70,Lebanon:55}
-  },
-
-  China: {
-    flag:"🇨🇳",
-    leader:"President",
-    system:"One-party socialist republic",
-    party:"Communist Party",
-    gdp:4.5,
-    inflation:1,
-    unemployment:5,
-    approval:75,
-    debt:85,
-    budgetBalance:-3,
-    treasury:100,
-    trade:3,
-    stability:92,
-    parliament:90,
-    electionCycle:60,
-    midterm:false,
-    relations:{France:50,Germany:50,USA:30,UK:45,Russia:90,Jordan:70,Qatar:90,Palestine:85,Lebanon:65,Syria:65}
-  },
-
-  Russia: {
-    flag:"🇷🇺",
-    leader:"President",
-    system:"Federal presidential republic",
-    party:"Governing Party",
-    gdp:1.5,
-    inflation:7,
-    unemployment:3,
-    approval:65,
-    debt:20,
-    budgetBalance:-2,
-    treasury:100,
-    trade:2,
-    stability:72,
-    parliament:75,
-    electionCycle:72,
-    midterm:false,
-    relations:{France:15,Germany:15,USA:12,UK:10,China:90,Jordan:45,Qatar:65,Palestine:65,Lebanon:55,Syria:65}
-  },
-
-  Japan: {
-    flag:"🇯🇵",
-    leader:"Prime Minister",
-    system:"Parliamentary constitutional monarchy",
-    party:"Governing Coalition",
-    gdp:1,
-    inflation:2.5,
-    unemployment:2.5,
-    approval:55,
-    debt:250,
-    budgetBalance:-5,
-    treasury:100,
-    trade:2,
-    stability:95,
-    parliament:58,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:80,Germany:80,USA:90,UK:85,China:45,Russia:25,Qatar:65,Jordan:65,Palestine:55,Lebanon:55,Syria:20}
-  },
-
-  India: {
-    flag:"🇮🇳",
-    leader:"Prime Minister",
-    system:"Federal parliamentary republic",
-    party:"Governing Coalition",
-    gdp:6.5,
-    inflation:4,
-    unemployment:7,
-    approval:65,
-    debt:80,
-    budgetBalance:-5,
-    treasury:100,
-    trade:-2,
-    stability:75,
-    parliament:55,
-    electionCycle:60,
-    midterm:false,
-    relations:{France:75,Germany:70,USA:75,UK:75,China:30,Russia:75,Qatar:80,Jordan:65,Palestine:65,Lebanon:55,Syria:45}
-  },
-
-  Turkey: {
-    flag:"🇹🇷",
-    leader:"President",
-    system:"Presidential republic",
-    party:"Governing Party",
-    gdp:3,
-    inflation:25,
-    unemployment:9,
-    approval:48,
-    debt:30,
-    budgetBalance:-4,
-    treasury:100,
-    trade:-3,
-    stability:70,
-    parliament:52,
-    electionCycle:60,
-    midterm:false,
-    relations:{France:45,Germany:55,USA:65,UK:65,China:70,Russia:65,Qatar:85,Jordan:65,Palestine:90,Lebanon:65,Syria:60}
-  },
-
-  Brazil: {
-    flag:"🇧🇷",
-    leader:"President",
-    system:"Federal presidential republic",
-    party:"Governing Coalition",
-    gdp:2,
-    inflation:4,
-    unemployment:7,
-    approval:55,
-    debt:85,
-    budgetBalance:-5,
-    treasury:100,
-    trade:2,
-    stability:75,
-    parliament:50,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:75,Germany:75,USA:70,UK:65,China:90,Russia:65,Qatar:65,Jordan:60,Palestine:85,Lebanon:55,Syria:45}
-  },
-
-  Canada: {
-    flag:"🇨🇦",
-    leader:"Prime Minister",
-    system:"Federal parliamentary democracy",
-    party:"Governing Party",
-    gdp:1.5,
-    inflation:2,
-    unemployment:6.5,
-    approval:55,
-    debt:105,
-    budgetBalance:-2,
-    treasury:100,
-    trade:-1,
-    stability:95,
-    parliament:55,
-    electionCycle:48,
-    midterm:false,
-    relations:{France:85,Germany:85,USA:95,UK:90,China:40,Russia:10,Qatar:70,Jordan:70,Palestine:65,Lebanon:65,Syria:20}
-  }
+  FRA: { name:"France", flag:"🇫🇷", leader:"President", system:"Semi-presidential republic", party:"Governing coalition", gdp:1.1, inflation:1.8, unemployment:7.5, debt:112, approval:48, stability:78, parliament:52, treasury:100, trade:65, electionCycle:60, relations:{DEU:75,GBR:55,USA:60,JOR:35,QAT:40} },
+  DEU: { name:"Germany", flag:"🇩🇪", leader:"Chancellor", system:"Federal parliamentary republic", party:"Governing coalition", gdp:1.2, inflation:2.2, unemployment:5.9, debt:65, approval:51, stability:85, parliament:55, treasury:110, trade:80, electionCycle:48, relations:{FRA:75,GBR:60,USA:65,CHN:35} },
+  USA: { name:"United States", flag:"🇺🇸", leader:"President", system:"Federal presidential republic", party:"Governing party", gdp:28, inflation:2.7, unemployment:4.2, debt:120, approval:48, stability:72, parliament:50, treasury:200, trade:100, electionCycle:48, midterm:true, relations:{GBR:80,FRA:60,DEU:65,JPN:75,CHN:-25,RUS:-45} },
+  GBR: { name:"United Kingdom", flag:"🇬🇧", leader:"Prime Minister", system:"Parliamentary constitutional monarchy", party:"Governing party", gdp:3.5, inflation:2.5, unemployment:4.5, debt:100, approval:45, stability:75, parliament:52, treasury:90, trade:60, electionCycle:60, relations:{USA:80,FRA:55,DEU:60} },
+  JOR: { name:"Jordan", flag:"🇯🇴", leader:"Prime Minister", system:"Constitutional monarchy", party:"Government", gdp:0.05, inflation:2.0, unemployment:21, debt:90, approval:55, stability:72, parliament:55, treasury:55, trade:35, electionCycle:48, relations:{QAT:65,PSE:70,SAU:60,USA:60,SYR:25,LBN:45} },
+  QAT: { name:"Qatar", flag:"🇶🇦", leader:"Prime Minister", system:"Emirate", party:"Government", gdp:0.22, inflation:1.5, unemployment:0.2, debt:45, approval:75, stability:90, parliament:80, treasury:150, trade:85, electionCycle:60, relations:{JOR:65,USA:75,GBR:65,CHN:60} },
+  PSE: { name:"Palestine", flag:"🇵🇸", leader:"President", system:"Presidential system", party:"Government", gdp:0.02, inflation:8, unemployment:25, debt:45, approval:42, stability:35, parliament:45, treasury:15, trade:15, electionCycle:48, relations:{JOR:70,QAT:75,LBN:55,SYR:50} },
+  LBN: { name:"Lebanon", flag:"🇱🇧", leader:"President", system:"Confessional parliamentary republic", party:"National government", gdp:0.03, inflation:15, unemployment:11, debt:150, approval:30, stability:30, parliament:45, treasury:12, trade:20, electionCycle:48, relations:{JOR:45,SYR:35,PSE:55,QAT:45} },
+  SYR: { name:"Syria", flag:"🇸🇾", leader:"President", system:"Transitional government", party:"Transitional administration", gdp:0.02, inflation:25, unemployment:20, debt:60, approval:35, stability:25, parliament:35, treasury:10, trade:12, electionCycle:48, relations:{JOR:25,LBN:35,PSE:50,QAT:45} },
+  CHN: { name:"China", flag:"🇨🇳", leader:"President", system:"One-party socialist republic", party:"Communist Party", gdp:18, inflation:0.5, unemployment:5.1, debt:85, approval:75, stability:85, parliament:95, treasury:180, trade:95, electionCycle:60, relations:{USA:-25,DEU:35,JPN:-10,QAT:60} },
+  RUS: { name:"Russia", flag:"🇷🇺", leader:"President", system:"Federal semi-presidential republic", party:"Governing party", gdp:2.2, inflation:8, unemployment:2.5, debt:20, approval:65, stability:65, parliament:75, treasury:80, trade:35, electionCycle:72, relations:{USA:-45,CHN:65,DEU:-20} },
+  JPN: { name:"Japan", flag:"🇯🇵", leader:"Prime Minister", system:"Parliamentary constitutional monarchy", party:"Governing coalition", gdp:4.2, inflation:2.5, unemployment:2.6, debt:250, approval:48, stability:82, parliament:55, treasury:95, trade:80, electionCycle:48, relations:{USA:75,CHN:-10,DEU:60} },
+  IND: { name:"India", flag:"🇮🇳", leader:"Prime Minister", system:"Federal parliamentary republic", party:"Governing party", gdp:3.9, inflation:4.5, unemployment:7.5, debt:82, approval:60, stability:72, parliament:55, treasury:90, trade:65, electionCycle:60, relations:{USA:55,CHN:-25,JPN:65} },
+  TUR: { name:"Turkey", flag:"🇹🇷", leader:"President", system:"Presidential republic", party:"Governing coalition", gdp:1.1, inflation:35, unemployment:9, debt:30, approval:42, stability:60, parliament:52, treasury:50, trade:55, electionCycle:60, relations:{DEU:45,JPN:35,QAT:65,SYR:30} },
+  BRA: { name:"Brazil", flag:"🇧🇷", leader:"President", system:"Federal presidential republic", party:"Governing coalition", gdp:2.2, inflation:4.5, unemployment:7, debt:85, approval:50, stability:65, parliament:50, treasury:65, trade:60, electionCycle:48, relations:{USA:50,CHN:65,DEU:50} },
+  CAN: { name:"Canada", flag:"🇨🇦", leader:"Prime Minister", system:"Federal parliamentary democracy", party:"Governing party", gdp:2.1, inflation:2.1, unemployment:6.5, debt:105, approval:48, stability:82, parliament:52, treasury:85, trade:75, electionCycle:48, relations:{USA:85,GBR:70,FRA:65,JPN:60} },
+  SAU: { name:"Saudi Arabia", flag:"🇸🇦", leader:"Crown Prince / Prime Minister", system:"Monarchy", party:"Government", gdp:1.1, inflation:2, unemployment:3.5, debt:30, approval:72, stability:82, parliament:85, treasury:120, trade:75, electionCycle:60, relations:{JOR:60,QAT:50,USA:60,CHN:65} }
 };
 
 export const MINISTER_ROLES = [
-  "Finance",
-  "Foreign Affairs",
-  "Defence",
-  "Interior",
-  "Economy",
-  "Education",
-  "Health",
-  "Energy"
+  "Finance", "Foreign Affairs", "Defence", "Interior",
+  "Education", "Health", "Industry", "Infrastructure"
 ];
 
-export const INITIAL_MINISTERS = [
-  {role:"Finance",name:"Alex Morgan",loyalty:75,competence:78},
-  {role:"Foreign Affairs",name:"Daniel Laurent",loyalty:80,competence:85},
-  {role:"Defence",name:"James Carter",loyalty:72,competence:82},
-  {role:"Interior",name:"Sarah Williams",loyalty:85,competence:75},
-  {role:"Economy",name:"Michael Reed",loyalty:78,competence:80},
-  {role:"Education",name:"Emily Clarke",loyalty:88,competence:82},
-  {role:"Health",name:"Thomas Bennett",loyalty:80,competence:77},
-  {role:"Energy",name:"Robert Hayes",loyalty:70,competence:85}
-];
+export const INITIAL_MINISTERS = MINISTER_ROLES.slice(0, 6).map((role, i) => ({
+  role,
+  name: ["Alex Morgan","Samira Hassan","Daniel Reed","Omar Khalil","Maya Laurent","James Wilson"][i],
+  competence: 65 + i * 3,
+  loyalty: 70 + i * 2
+}));
 
 export const POLICY_DATA = {
-  infrastructure:{
-    title:"Infrastructure programme",
-    description:"A national programme for transport, utilities and public infrastructure.",
-    cost:3,
-    approval:2,
-    growth:0.12,
-    employment:-0.12,
-    debt:0.5
+  education: {
+    name:"National Education Reform",
+    description:"Modernise schools, revise curricula, expand technical education and improve teacher training.",
+    cost:12, duration:12, growth:0.35, approval:2,
+    effects:{education:8, unemployment:-0.3},
+    benefits:["Improves education quality","Can improve long-term productivity","May reduce skills shortages"],
+    risks:["Requires sustained public funding","Implementation may face resistance"]
   },
-  education:{
-    title:"Education reform",
-    description:"Increase education investment, improve training and develop universities.",
-    cost:2,
-    approval:3,
-    growth:0.04,
-    employment:-0.04,
-    debt:0.25
+  healthcare: {
+    name:"Healthcare Modernisation",
+    description:"Invest in hospitals, primary care, medical equipment and healthcare workforce development.",
+    cost:14, duration:12, growth:0.15, approval:2,
+    effects:{healthcare:10},
+    benefits:["Improves access to healthcare","Can improve workforce productivity"],
+    risks:["High recurring costs","Staff shortages may delay results"]
   },
-  healthcare:{
-    title:"Healthcare reform",
-    description:"Expand healthcare access and improve hospital capacity.",
-    cost:2,
-    approval:3,
-    growth:0.01,
-    employment:-0.05,
-    debt:0.3
+  infrastructure: {
+    name:"National Infrastructure Programme",
+    description:"Upgrade transport, utilities, logistics and public infrastructure.",
+    cost:18, duration:18, growth:0.6, approval:1,
+    effects:{infrastructure:12, unemployment:-0.4},
+    benefits:["Supports construction and investment","Improves national connectivity"],
+    risks:["Large upfront expenditure","Project delays and cost overruns"]
   },
-  industry:{
-    title:"Industrial development programme",
-    description:"Support domestic manufacturing, industrial research and exports.",
-    cost:3,
-    approval:2,
-    growth:0.18,
-    employment:-0.15,
-    debt:0.4
+  industry: {
+    name:"Industrial Development Strategy",
+    description:"Support advanced manufacturing, research, exports and domestic supply chains.",
+    cost:16, duration:18, growth:0.7, approval:1,
+    effects:{industry:12, unemployment:-0.5},
+    benefits:["Can diversify the economy","May create skilled employment"],
+    risks:["Requires skilled workers and investment","Some projects may not be commercially viable"]
+  },
+  welfare: {
+    name:"Household Cost-of-Living Support",
+    description:"Introduce targeted support for lower-income households facing high living costs.",
+    cost:13, duration:6, growth:-0.05, approval:3,
+    effects:{},
+    benefits:["Provides immediate household relief","May reduce social pressure"],
+    risks:["Increases public expenditure","Poor targeting can waste resources"]
+  },
+  tax: {
+    name:"Tax System Reform",
+    description:"Simplify tax administration and revise selected tax rates and exemptions.",
+    cost:5, duration:9, growth:0.2, approval:-1,
+    effects:{},
+    benefits:["May improve revenue collection","Can reduce administrative complexity"],
+    risks:["Some groups may face higher costs","Revenue effects are uncertain"]
   }
 };
 
-// Events are templates. Their occurrence and effects will
-// be expanded in later development batches.
-
 export const EVENT_TEMPLATES = [
   {
-    id:"energy",
-    category:"ECONOMY",
-    title:"International energy price shock",
-    description:"International energy prices rise sharply, creating pressure on households and businesses.",
+    category:"Economy", title:"Unexpected rise in energy prices",
+    description:"International energy prices have increased. Businesses warn that production and transport costs may rise.",
     choices:[
-      {name:"Introduce household energy subsidies",approval:3,inflation:-0.2,debt:0.8},
-      {name:"Allow market prices to adjust",approval:-2,gdp:0.1,debt:-0.2},
-      {name:"Accelerate domestic energy investment",approval:2,gdp:0.1,debt:0.6}
+      {label:"Provide temporary targeted support", description:"Help the most affected households and businesses. This costs public money but may limit social pressure.", effects:{treasury:-5, approval:2, inflation:0.1}},
+      {label:"Allow prices to adjust", description:"Avoid new public spending and allow the market to respond. Households may face higher costs.", effects:{approval:-2, inflation:0.4, debt:-0.2}},
+      {label:"Introduce temporary price controls", description:"Limit selected price increases. This may provide short-term relief but risks shortages and market distortions.", effects:{approval:1, inflation:-0.2, growth:-0.2}}
     ]
   },
   {
-    id:"protest",
-    category:"DOMESTIC POLITICS",
-    title:"Nationwide public demonstrations",
-    description:"A major policy controversy triggers demonstrations in several cities.",
+    category:"Politics", title:"Opposition challenges government legislation",
+    description:"Opposition parties are organising against a major government proposal. Parliamentary support may become uncertain.",
     choices:[
-      {name:"Open negotiations with demonstrators",approval:2,stability:2},
-      {name:"Announce policy concessions",approval:3,debt:0.3},
-      {name:"Maintain the government's position",approval:-3,stability:-2}
+      {label:"Negotiate amendments", description:"Make compromises to secure wider parliamentary support.", effects:{approval:1, parliament:3, stability:1}},
+      {label:"Proceed without compromise", description:"Keep the original proposal. This may satisfy supporters but risks a parliamentary defeat.", effects:{approval:-1, parliament:-3, stability:-2}},
+      {label:"Delay the legislation", description:"Pause the proposal and seek further consultation.", effects:{approval:0, parliament:1, stability:1}}
     ]
   },
   {
-    id:"trade",
-    category:"INTERNATIONAL",
-    title:"Major trade negotiations",
-    description:"A trading partner offers a new economic agreement.",
+    category:"Diplomacy", title:"Regional diplomatic dispute",
+    description:"A diplomatic disagreement between regional governments is creating uncertainty. Your government is being asked to respond.",
     choices:[
-      {name:"Accept the agreement",gdp:0.2,approval:1},
-      {name:"Demand better terms",approval:0},
-      {name:"Reject the agreement",gdp:-0.1,approval:-1}
+      {label:"Offer to mediate", description:"Attempt to bring the parties into negotiations. This may improve your diplomatic standing.", effects:{standing:2, approval:1}},
+      {label:"Publicly support one side", description:"Take a clear diplomatic position. Relations with the other side may deteriorate.", effects:{standing:-1, approval:1}},
+      {label:"Remain neutral", description:"Avoid immediate involvement. This limits exposure but may disappoint partners.", effects:{standing:0, approval:0}}
     ]
   },
   {
-    id:"corruption",
-    category:"GOVERNMENT",
-    title:"Minister faces corruption allegations",
-    description:"Investigative reporting raises serious allegations involving a senior minister.",
+    category:"Society", title:"Public sector wage dispute",
+    description:"Public sector workers are demanding improved pay and conditions. Unions are considering industrial action.",
     choices:[
-      {name:"Launch an independent investigation",approval:2,stability:1},
-      {name:"Dismiss the minister immediately",approval:1,stability:-1},
-      {name:"Defend the minister",approval:-4,stability:-2}
+      {label:"Accept a negotiated pay increase", description:"Agree to a pay settlement. This may ease tensions but increases expenditure.", effects:{treasury:-6, approval:2, stability:2}},
+      {label:"Offer non-pay improvements", description:"Negotiate improved conditions and training instead of a large pay rise.", effects:{treasury:-2, approval:1, stability:1}},
+      {label:"Reject the demands", description:"Refuse the proposed settlement. This protects the budget but risks prolonged disruption.", effects:{approval:-3, stability:-3}}
     ]
   },
   {
-    id:"recession",
-    category:"ECONOMY",
-    title:"International economic slowdown",
-    description:"Weak international demand begins affecting exports and business confidence.",
+    category:"Trade", title:"Major export market opportunity",
+    description:"A trading partner has proposed negotiations to expand market access for selected domestic industries.",
     choices:[
-      {name:"Introduce a temporary stimulus package",gdp:0.3,debt:1,approval:2},
-      {name:"Reduce public spending",gdp:-0.1,debt:-0.5,approval:-2},
-      {name:"Maintain the current budget",gdp:-0.2}
+      {label:"Begin formal negotiations", description:"Commit diplomatic and administrative resources to explore an agreement.", effects:{trade:3, standing:1, treasury:-1}},
+      {label:"Offer broad tariff reductions", description:"Pursue a more ambitious opening of trade. Domestic producers may face stronger competition.", effects:{trade:5, growth:0.2, approval:-1}},
+      {label:"Decline for now", description:"Protect existing arrangements and avoid new commitments.", effects:{trade:-1, approval:0}}
     ]
   },
   {
-    id:"diplomatic",
-    category:"DIPLOMACY",
-    title:"Diplomatic dispute",
-    description:"A public disagreement with an important international partner creates tension.",
+    category:"Environment", title:"Severe weather damages infrastructure",
+    description:"Extreme weather has damaged public infrastructure and disrupted some local services.",
     choices:[
-      {name:"Seek diplomatic reconciliation",approval:1},
-      {name:"Issue a formal protest",approval:0},
-      {name:"Suspend bilateral cooperation",approval:-1}
+      {label:"Fund emergency repairs", description:"Allocate emergency funding to restore services quickly.", effects:{treasury:-7, approval:2, stability:1}},
+      {label:"Use existing contingency funds", description:"Redirect existing funds. Other planned projects may be delayed.", effects:{treasury:-3, growth:-0.1, approval:1}},
+      {label:"Phase repairs over time", description:"Limit immediate expenditure but accept a slower recovery.", effects:{approval:-2, growth:-0.2}}
     ]
   }
 ];
