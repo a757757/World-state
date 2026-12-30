@@ -13,7 +13,7 @@ import {
   callChooseCountry,
   callPerformAction,
   callAdvanceMonth
-} from "./firebase.js?v=20261230-2";
+} from "./firebase.js?v=20261230-3";
 
 import {
   COUNTRIES,
