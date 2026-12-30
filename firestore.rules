@@ -1,19 +1,35 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create, update, delete: if false;
+    function signedIn() {
+      return request.auth != null;
     }
+
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['matchId', 'updatedAt']);
+      allow delete: if false;
+    }
+
     match /matches/{matchId} {
-      function signedIn() { return request.auth != null; }
       function isMember() {
         return signedIn() && request.auth.uid in resource.data.players.keys();
       }
+      function isJoining() {
+        return signedIn()
+          && request.auth.uid in request.resource.data.players.keys()
+          && request.resource.data.players[request.auth.uid].country == null
+          && request.resource.data.status == 'open';
+      }
       allow read: if isMember();
-      // All game-state mutations run through authenticated, validated Cloud Functions.
-      allow create, update, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.host == request.auth.uid
+        && request.resource.data.players.keys().hasOnly([request.auth.uid]);
+      allow update: if isMember() || isJoining();
+      allow delete: if false;
     }
+
     match /{document=**} {
       allow read, write: if false;
     }
