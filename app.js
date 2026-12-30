@@ -8,14 +8,7 @@ import {
   onAuthStateChanged,
   collection,
   doc,
-  getDocs,
-  setDoc,
-  query,
-  where,
-  limit,
   onSnapshot,
-  runTransaction,
-  serverTimestamp,
   callJoinGame,
   callChooseCountry,
   callPerformAction,
@@ -27,7 +20,6 @@ import {
   START_YEAR,
   POLICY_DATA,
   MINISTER_ROLES,
-  INITIAL_MINISTERS
 } from "./data.js";
 
 import {
@@ -49,7 +41,6 @@ let mapInitialised = false;
 let registering = false;
 
 const $ = id => document.getElementById(id);
-const clone = value => JSON.parse(JSON.stringify(value));
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
   "&": "&amp;",
@@ -87,107 +78,9 @@ function setBusy(value) {
   });
 }
 
-function makeCountry(code) {
-  const source = COUNTRIES[code];
 
-  return {
-    code,
-    name: source.name,
-    flag: source.flag,
 
-    economy: {
-      gdp: source.gdp,
-      growth: 0,
-      treasury: source.treasury,
-      inflation: source.inflation,
-      unemployment: source.unemployment,
-      debt: source.debt,
-      trade: source.trade
-    },
 
-    politics: {
-      approval: source.approval,
-      stability: source.stability,
-      parliament: source.parliament,
-      electionMonths: source.electionCycle
-    },
-
-    development: {
-      education: 50,
-      healthcare: 50,
-      infrastructure: 50,
-      industry: 50
-    },
-
-    budget: {
-      defence: 15,
-      education: 12,
-      healthcare: 12,
-      infrastructure: 12,
-      industry: 12,
-      reserve: 37
-    },
-
-    government: {
-      ministers: clone(INITIAL_MINISTERS),
-      reforms: []
-    },
-
-    diplomacy: {
-      standing: 50,
-      relations: clone(source.relations || {}),
-      agreements: []
-    },
-
-    defence: {
-      budget: 15,
-      readiness: 50,
-      morale: 65,
-      leadership: 60,
-      manpower: 100,
-      conscription: 0
-    },
-
-    wars: [],
-    activity: [{
-      message: "The government has taken office.",
-      date: `${START_YEAR}-01`
-    }]
-  };
-}
-
-function makeInitialMatch() {
-  const countries = {};
-
-  for (const code of Object.keys(COUNTRIES)) {
-    countries[code] = makeCountry(code);
-  }
-
-  return {
-    status: "open",
-    host: currentUser.uid,
-    year: START_YEAR,
-    month: 1,
-    players: {
-      [currentUser.uid]: {
-        displayName: currentUser.displayName ||
-          currentUser.email?.split("@")[0] || "Player",
-        country: null,
-        joinedAt: Date.now()
-      }
-    },
-    ownership: {},
-    countries,
-    events: [],
-    conflicts: [],
-    history: [{
-      message: "A new world simulation has begun.",
-      date: `${START_YEAR}-01`
-    }],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  };
-}
 
 async function joinGame() {
   return await callJoinGame();
