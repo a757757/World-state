@@ -47,7 +47,7 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-const functions = getFunctions(app);
+const functions = getFunctions(app, "me-central1");
 const callable = name => httpsCallable(functions, name);
 export const callJoinGame = async () => (await callable("joinGame")({})).data;
 export const callChooseCountry = async code => (await callable("chooseCountry")({ code })).data;
