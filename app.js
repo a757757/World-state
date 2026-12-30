@@ -79,6 +79,10 @@ function activeWar() {
   return game?.wars?.find(w => w.status === "active") || null;
 }
 
+function pendingWarResolution() {
+  return game?.wars?.find(w => w.status === "awaiting_decision") || null;
+}
+
 /* =========================
    GAME CREATION
 ========================= */
@@ -161,7 +165,8 @@ function makeGame(code) {
     territories: {
       controlled: [],
       disputed: [],
-      lost: []
+      lost: [],
+      annexed: []
     },
 
     wars: [],
@@ -193,6 +198,13 @@ function upgradeSave(saved) {
   saved.territories.controlled ||= [];
   saved.territories.disputed ||= [];
   saved.territories.lost ||= [];
+  saved.territories.annexed ||= [];
+
+  saved.wars.forEach(war => {
+    if (war.status === "awaiting_decision") {
+      war.pendingDecision = true;
+    }
+  });
 
   saved.diplomacy ||= {};
   saved.diplomacy.relations ||= {};
@@ -357,7 +369,9 @@ function switchTab(tab) {
           "mapCountryInfo",
           code === game.countryCode
             ? "This is your country."
-            : "Foreign country selected. Review its diplomatic relationship or the War tab."
+            : (game.territories.annexed || []).includes(code)
+              ? `This territory is now part of ${game.countryName}.`
+              : "Foreign country selected. Review its diplomatic relationship or the War tab."
         );
       });
     } else {
@@ -436,6 +450,12 @@ function nextMonth() {
   if (pendingEvent) {
     notify("Resolve the current event first.");
     switchTab("events");
+    return;
+  }
+
+  if (pendingWarResolution()) {
+    notify("Choose what to do after your military victory first.");
+    switchTab("war");
     return;
   }
 
@@ -551,6 +571,13 @@ function simulateEconomy() {
     e.trade + (game.diplomacy.sanctions.length ? -0.15 : 0.05),
     -100, 100
   );
+
+  // Annexed territory creates continuing administrative expenditure.
+  const annexedCount = game.territories.annexed.length;
+  if (annexedCount > 0) {
+    e.treasury -= annexedCount * Math.max(0.1, e.gdp * 0.0008);
+    e.growth = clamp(e.growth - annexedCount * 0.04, -8, 10);
+  }
 }
 
 /* =========================
@@ -579,6 +606,9 @@ function simulatePolitics() {
     if (game.military.conscription === 2) change -= 0.4;
   }
 
+  const annexedCount = game.territories.annexed.length;
+  if (annexedCount > 0) change -= annexedCount * 0.08;
+
   change += game.policies.reduce((total, policy) => total + policy.approval * 0.08, 0);
 
   p.approval = clamp(p.approval + change + rand(-0.25, 0.25), 0, 100);
@@ -588,7 +618,8 @@ function simulatePolitics() {
     (p.approval - 50) * 0.008 -
     p.protests * 0.015 -
     p.corruption * 0.002 +
-    (war ? -0.15 : 0) +
+    (war ? -0.15 : 0) -
+    annexedCount * 0.06 +
     rand(-0.15, 0.15),
     0, 100
   );
@@ -603,6 +634,7 @@ function simulatePolitics() {
     (p.approval < 35 ? 1.5 : -0.8) +
     (e.inflation > 10 ? 0.7 : 0) +
     (war && game.military.conscription === 2 ? 0.8 : 0) +
+    annexedCount * 0.08 +
     rand(-0.4, 0.4),
     0, 100
   );
@@ -703,8 +735,8 @@ function declareWar() {
     return;
   }
 
-  if (activeWar()) {
-    notify("You are already involved in an active war.");
+  if (activeWar() || pendingWarResolution()) {
+    notify("Resolve your current conflict before starting another.");
     return;
   }
 
@@ -713,6 +745,11 @@ function declareWar() {
 
   if (!target || target === game.countryCode || !COUNTRIES[target]) {
     notify("Choose a valid country.");
+    return;
+  }
+
+  if ((game.territories.annexed || []).includes(target)) {
+    notify("This country is already part of your territory.");
     return;
   }
 
@@ -726,13 +763,15 @@ function declareWar() {
     id: crypto.randomUUID(),
     target,
     targetName: COUNTRIES[target].name,
-    objective,
+    objective: objective || "General political objective",
     started: dateString(),
     months: 0,
     score: 0,
     exhaustion: 0,
     status: "active",
     outcome: null,
+    resolution: null,
+    pendingDecision: false,
     humanitarianPressure: 0
   };
 
@@ -747,7 +786,7 @@ function declareWar() {
   game.politics.approval = clamp(game.politics.approval - 4, 0, 100);
   game.politics.stability = clamp(game.politics.stability - 2, 0, 100);
 
-  activity(`Your government declared war on ${war.targetName}.`);
+  activity(`Your government declared war on ${war.targetName}. Political objective: ${war.objective}.`);
   notify(`War declared against ${war.targetName}.`);
 
   renderAll();
@@ -816,18 +855,32 @@ function simulateWars() {
   }
 }
 
+/*
+ * A favourable military result does not automatically annex territory.
+ * It pauses here and lets the player choose how the conflict ends.
+ */
 function finishWar(war, outcome) {
-  war.status = "ended";
+  if (!war || war.status !== "active") return;
+
   war.outcome = outcome;
   war.ended = dateString();
 
   if (outcome === "favourable") {
+    war.status = "awaiting_decision";
+    war.pendingDecision = true;
+
     game.politics.approval = clamp(game.politics.approval + 3, 0, 100);
-    game.diplomacy.internationalStanding = clamp(
-      game.diplomacy.internationalStanding + 2, 0, 100
-    );
-    activity(`The conflict with ${war.targetName} ended with a favourable negotiated settlement.`);
-  } else if (outcome === "unfavourable") {
+    activity(`Your forces achieved a favourable result against ${war.targetName}. Your government must now choose whether to withdraw after the limited objective or pursue annexation.`);
+    notify("Victory achieved. Choose your political outcome.");
+    renderAll();
+    switchTab("war");
+    return;
+  }
+
+  war.status = "ended";
+  war.pendingDecision = false;
+
+  if (outcome === "unfavourable") {
     game.politics.approval = clamp(game.politics.approval - 5, 0, 100);
     game.diplomacy.internationalStanding = clamp(
       game.diplomacy.internationalStanding - 3, 0, 100
@@ -846,8 +899,149 @@ function finishWar(war, outcome) {
   notify(`War ended: ${outcome}.`);
 }
 
+/* =========================
+   POST-VICTORY DECISIONS
+========================= */
+
+function resolveLimitedOperation(war) {
+  if (!war || war.status !== "awaiting_decision") return;
+
+  war.status = "ended";
+  war.pendingDecision = false;
+  war.resolution = "limited_operation";
+  war.ended = dateString();
+
+  // Withdrawal ends the conflict without changing territorial ownership.
+  game.diplomacy.relations[war.target] = clamp(
+    (game.diplomacy.relations[war.target] ?? -100) + 45,
+    -100,
+    100
+  );
+
+  game.diplomacy.internationalStanding = clamp(
+    game.diplomacy.internationalStanding + 3 - war.humanitarianPressure * 0.025,
+    0,
+    100
+  );
+
+  game.military.morale = clamp(game.military.morale + 2, 0, 100);
+  game.military.readiness = clamp(game.military.readiness - 5, 0, 100);
+
+  game.politics.approval = clamp(game.politics.approval + 1, 0, 100);
+
+  activity(
+    `Limited operation concluded against ${war.targetName}. The government declared its political objective achieved and withdrew. No territory was annexed.`
+  );
+
+  markTerritorialChange(
+    war.target,
+    `Limited operation concluded in ${war.targetName}. The country remains independent.`
+  );
+
+  notify("Limited operation concluded. Your forces have withdrawn.");
+  renderAll();
+}
+
+function resolveConquest(war) {
+  if (!war || war.status !== "awaiting_decision") return;
+
+  const targetCode = war.target;
+  const targetCountry = COUNTRIES[targetCode];
+
+  if (!targetCountry) {
+    notify("The target country could not be found.");
+    return;
+  }
+
+  if ((game.territories.annexed || []).includes(targetCode)) {
+    notify("This country has already been annexed.");
+    return;
+  }
+
+  const confirmed = confirm(
+    `Annex ${war.targetName}?\n\nThis will make its territory part of ${game.countryName}. It will cause major diplomatic backlash, domestic instability, administrative costs and possible resistance. This decision cannot be reversed automatically.`
+  );
+
+  if (!confirmed) return;
+
+  war.status = "ended";
+  war.pendingDecision = false;
+  war.resolution = "conquest";
+  war.ended = dateString();
+
+  game.territories.annexed.push(targetCode);
+
+  if (!game.territories.controlled.includes(targetCode)) {
+    game.territories.controlled.push(targetCode);
+  }
+
+  // The annexed country is no longer treated as a separate diplomatic state.
+  delete game.diplomacy.relations[targetCode];
+  game.diplomacy.sanctions = game.diplomacy.sanctions.filter(code => code !== targetCode);
+  game.diplomacy.tradeAgreements = game.diplomacy.tradeAgreements.filter(code => code !== targetCode);
+
+  // Annexation brings economic value, but integration has an immediate cost.
+  const annexedGDP = Math.max(0, Number(targetCountry.gdp) || 0);
+  const integrationCost = Math.max(2, game.economy.gdp * 0.035);
+
+  game.economy.gdp += annexedGDP * 0.65;
+  game.economy.treasury -= integrationCost;
+  game.economy.debt += integrationCost * 0.4;
+  game.economy.growth = clamp(game.economy.growth - 1.2, -8, 10);
+  game.economy.unemployment = clamp(game.economy.unemployment + 0.8, 1, 35);
+
+  // Domestic and international consequences.
+  game.politics.approval = clamp(game.politics.approval - 8, 0, 100);
+  game.politics.stability = clamp(game.politics.stability - 12, 0, 100);
+  game.politics.publicTrust = clamp(game.politics.publicTrust - 6, 0, 100);
+  game.politics.protests = clamp(game.politics.protests + 10, 0, 100);
+
+  game.diplomacy.internationalStanding = clamp(
+    game.diplomacy.internationalStanding - 22,
+    0,
+    100
+  );
+
+  for (const code of Object.keys(game.diplomacy.relations)) {
+    game.diplomacy.relations[code] = clamp(
+      game.diplomacy.relations[code] - 8,
+      -100,
+      100
+    );
+  }
+
+  game.military.morale = clamp(game.military.morale - 8, 0, 100);
+  game.military.readiness = clamp(game.military.readiness - 12, 0, 100);
+
+  activity(
+    `${war.targetName} was annexed and incorporated into ${game.countryName}. The government faces international condemnation, integration costs and domestic instability.`
+  );
+
+  markTerritorialChange(
+    targetCode,
+    `${war.targetName} has been annexed by ${game.countryName}. Its territory is now shown as part of your country.`
+  );
+
+  notify(`${war.targetName} annexed. Major consequences are now in effect.`);
+  renderAll();
+
+  if (mapStarted) updateMapGameState(game);
+}
+
 function handleWarAction(action) {
   const war = activeWar();
+  const pending = pendingWarResolution();
+
+  if (action === "limited" && pending) {
+    resolveLimitedOperation(pending);
+    return;
+  }
+
+  if (action === "conquer" && pending) {
+    resolveConquest(pending);
+    return;
+  }
+
   if (!war) return;
 
   if (action === "negotiate") {
@@ -863,7 +1057,9 @@ function handleWarAction(action) {
 
     if (Math.random() * 100 <= chance) {
       finishWar(war, war.score >= 15 ? "favourable" : "stalemate");
-      activity(`Your government secured a negotiated end to the war with ${war.targetName}.`);
+      if (war.status === "ended") {
+        activity(`Your government secured a negotiated end to the war with ${war.targetName}.`);
+      }
     } else {
       war.exhaustion = clamp(war.exhaustion + 5, 0, 100);
       game.diplomacy.internationalStanding = clamp(
@@ -880,8 +1076,17 @@ function handleWarAction(action) {
       return;
     }
 
-    finishWar(war, "stalemate");
-    activity(`A ceasefire ended the active conflict with ${war.targetName}.`);
+    war.status = "ended";
+    war.outcome = "stalemate";
+    war.resolution = "ceasefire";
+    war.ended = dateString();
+    war.pendingDecision = false;
+
+    game.military.morale = clamp(game.military.morale - 2, 0, 100);
+    game.military.readiness = clamp(game.military.readiness - 4, 0, 100);
+
+    activity(`A ceasefire ended the active conflict with ${war.targetName}. No territory changed ownership.`);
+    markTerritorialChange(war.target, `Ceasefire concluded in ${war.targetName}. No annexation took place.`);
     notify("Ceasefire agreed. The war has ended.");
   }
 
@@ -1103,6 +1308,11 @@ function diplomaticAction(action) {
 
   const target = $("diplomacyCountry")?.value;
   if (!target || target === game.countryCode) return;
+
+  if ((game.territories.annexed || []).includes(target)) {
+    notify("This territory is now part of your country.");
+    return;
+  }
 
   const relations = game.diplomacy.relations;
   const current = Number(relations[target] ?? 0);
@@ -1406,12 +1616,14 @@ function renderDiplomacy() {
     const oldValue = select.value;
 
     select.innerHTML = Object.entries(COUNTRIES)
-      .filter(([code]) => code !== game.countryCode)
+      .filter(([code]) => code !== game.countryCode && !(game.territories.annexed || []).includes(code))
       .map(([code, country]) => `
         <option value="${code}">${esc(country.flag)} ${esc(country.name)}</option>
       `).join("");
 
-    if (oldValue && oldValue !== game.countryCode) select.value = oldValue;
+    if (oldValue && oldValue !== game.countryCode && !(game.territories.annexed || []).includes(oldValue)) {
+      select.value = oldValue;
+    }
   }
 
   html("diplomacyList", Object.entries(game.diplomacy.relations).map(([code, value]) => `
@@ -1434,6 +1646,7 @@ function renderDiplomacy() {
 
 function renderWar() {
   const war = activeWar();
+  const pending = pendingWarResolution();
 
   const minister = defenceMinister();
   html("militaryStats", `
@@ -1455,11 +1668,11 @@ function renderWar() {
   if (target) {
     const oldValue = target.value;
     target.innerHTML = Object.entries(COUNTRIES)
-      .filter(([code]) => code !== game.countryCode)
+      .filter(([code]) => code !== game.countryCode && !(game.territories.annexed || []).includes(code))
       .map(([code, country]) => `
         <option value="${code}">${esc(country.flag)} ${esc(country.name)}</option>
       `).join("");
-    if (oldValue && oldValue !== game.countryCode) target.value = oldValue;
+    if (oldValue && oldValue !== game.countryCode && !(game.territories.annexed || []).includes(oldValue)) target.value = oldValue;
   }
 
   const slider = $("warDefenceSlider");
@@ -1470,10 +1683,33 @@ function renderWar() {
   if (conscription) conscription.value = String(game.military.conscription);
   renderConscriptionInfo();
 
-  if (!war) {
+  if (pending) {
+    html("activeWar", `
+      <div class="war-status">MILITARY VICTORY</div>
+      <h2>${esc(pending.targetName)}</h2>
+      <p>Your government has achieved a favourable military result.</p>
+      <p><strong>Declared political objective:</strong> ${esc(pending.objective)}</p>
+      <p>The conflict is paused until you decide what happens next.</p>
+
+      <div class="policy-card">
+        <h3>Option 1: Limited Operation and Withdrawal</h3>
+        <p>Declare the political objective achieved, end the conflict and withdraw. The other country remains independent and keeps its territory. Diplomatic relations may gradually recover.</p>
+        <button class="primary-btn" data-war-action="limited">ACHIEVE OBJECTIVE AND WITHDRAW</button>
+      </div>
+
+      <div class="policy-card">
+        <h3>Option 2: Conquest and Annexation</h3>
+        <p>Annex the entire country. Its territory becomes part of your country on the map. Expect major international backlash, resistance, instability and long-term integration costs.</p>
+        <button class="danger-btn" data-war-action="conquer">ANNEX THE COUNTRY</button>
+      </div>
+    `);
+  } else if (!war) {
     html("activeWar", `
       <p>Your country is not currently involved in an active war.</p>
       <p class="muted">You can prepare your national defence or declare war on another country.</p>
+      ${game.territories.annexed.length
+        ? `<p><strong>Annexed territories:</strong> ${game.territories.annexed.map(code => esc(COUNTRIES[code]?.name || code)).join(", ")}</p>`
+        : ""}
     `);
   } else {
     const scoreLabel = war.score > 15
@@ -1501,16 +1737,23 @@ function renderWar() {
     `);
   }
 
-  html("warHistory", (game.wars || []).filter(item => item.status !== "active").map(item => `
+  html("warHistory", (game.wars || []).filter(item => item.status !== "active" && item.status !== "awaiting_decision").map(item => `
     <div class="activity-item">
       <strong>${esc(item.targetName)}</strong>
       <p>Duration: ${item.months} months</p>
       <p>Outcome: ${esc(item.outcome || "Unresolved")}</p>
+      <p>Resolution: ${esc(
+        item.resolution === "limited_operation" ? "Limited operation and withdrawal" :
+        item.resolution === "conquest" ? "Conquest and annexation" :
+        item.resolution === "ceasefire" ? "Ceasefire" :
+        item.resolution === "negotiated" ? "Negotiated settlement" :
+        "No territorial change"
+      )}</p>
       <small>${esc(item.started)} – ${esc(item.ended || "")}</small>
     </div>
   `).join("") || "<p>No completed wars.</p>");
 
-  $("declareWar")?.toggleAttribute("disabled", !!war || game.flags.opposition);
+  $("declareWar")?.toggleAttribute("disabled", !!war || !!pending || game.flags.opposition);
   $("appointDefenceMinister")?.toggleAttribute("disabled", game.flags.opposition);
   $("applyWarBudget")?.toggleAttribute("disabled", game.flags.opposition);
   $("applyConscription")?.toggleAttribute("disabled", game.flags.opposition);
@@ -1641,8 +1884,13 @@ function localAdvice(message) {
   const e = game.economy;
   const p = game.politics;
   const war = activeWar();
+  const pending = pendingWarResolution();
 
   if (query.includes("war") || query.includes("military") || query.includes("defence")) {
+    if (pending) {
+      return `Your country has achieved a favourable result against ${pending.targetName}. Your government must choose between ending the limited operation and withdrawing, or annexing the country. Annexation would have serious diplomatic, economic and domestic consequences.`;
+    }
+
     if (war) {
       return `Your country is at war with ${war.targetName}. The conflict has lasted ${war.months} months. Its current strategic position is ${fmt(war.score)}, with war exhaustion at ${fmt(war.exhaustion)}. Defence receives ${game.government.budget.defence}% of your budget. Consider the economic, political and diplomatic costs before continuing.`;
     }
