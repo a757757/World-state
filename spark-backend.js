@@ -205,7 +205,7 @@ export function createSparkBackend(db) {
         p.stability=bounded(p.stability+(p.approval-50)*0.015-Math.max(0,e.unemployment-10)*0.02,0,100);p.electionMonths--;
         const date=w.year+"-"+String(w.month).padStart(2,"0");
         if(p.electionMonths<=0){p.electionMonths=48;p.parliament=bounded(p.approval+Math.random()*10-5,10,95);p.approval=bounded(p.approval+(p.parliament-50)*0.08,0,100);c.activity.unshift({message:"A national election was held and parliamentary support was recalculated.",date});}
-        c.activity.unshift({message:"Monthly economic and political simulation completed. Growth: "+Number(e.growth).toFixed(1)+"%.",date);c.activity=c.activity.slice(0,30);
+        c.activity.unshift({message:"Monthly economic and political simulation completed. Growth: "+Number(e.growth).toFixed(1)+"%.",date});c.activity=c.activity.slice(0,30);
       }
       w.conflicts=w.conflicts||[];
       for(const conflict of w.conflicts){
