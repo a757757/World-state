@@ -26,7 +26,7 @@ Deploy this branch's backend before merging the Netlify preview or expecting gam
    firebase deploy --only functions,firestore:rules
    ```
 
-The Functions runtime is Node.js 22. Firebase will install the dependencies from `functions/package.json`.
+The callable functions are configured for the Doha region (me-central1), matching the Firestore location selected for this project. The Functions runtime is Node.js 22. Firebase will install the dependencies from `functions/package.json`.
 
 **Billing requirement:** deploying Cloud Functions generally requires the Firebase project to be on the Blaze (pay-as-you-go) plan. Check the Firebase console's usage and budget alerts before enabling billing. The code does not call paid AI services or external AI APIs.
 
