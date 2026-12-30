@@ -193,7 +193,7 @@ async function joinGame() {
   return await callJoinGame();
 }
 
-async function chooseCountry() {
+async function chooseCountry(code) {
   return await callChooseCountry(code);
 }
 
