@@ -61,6 +61,7 @@ export async function initialiseMap(game, onSelect) {
   try {
     const response = await fetch(GEOJSON_URL);
     if (!response.ok) throw new Error("Map data unavailable");
+
     const geojson = await response.json();
     countryFeatures = geojson.features || [];
 
@@ -145,27 +146,30 @@ function zoomToCountry(code, zoom) {
 }
 
 function showMapCountry(code, name) {
-  const country = mapGameState?.countryCode === code;
-  const stats = mapGameState?.countryCode === code ? mapGameState : null;
+  const isOwnCountry = mapGameState?.countryCode === code;
+  const stats = isOwnCountry ? mapGameState : null;
 
   document.getElementById("mapCountryName").textContent =
     stats?.countryName || name || code;
 
-  document.getElementById("mapCountryInfo").textContent = country
+  document.getElementById("mapCountryInfo").textContent = isOwnCountry
     ? "This is your country. Its national policies, economic conditions and diplomatic decisions are simulated."
-    : "Foreign country selected. Your actions may affect diplomatic relations, trade and international developments.";
+    : changedTerritories.has(code)
+      ? "This country has been marked as affected by a simulated conflict."
+      : "Foreign country selected. Your actions may affect diplomatic relations, trade and international developments.";
 
   document.getElementById("mapCountryStats").innerHTML = stats
     ? `<p>Approval: ${stats.politics.approval.toFixed(1)}%</p>
        <p>Stability: ${stats.politics.stability.toFixed(1)}/100</p>
        <p>GDP index: ${stats.economy.gdp.toFixed(2)}</p>`
     : `<p>Country code: ${code}</p>
-       <p>Use diplomacy to influence relations with this country.</p>`;
+       <p>Use diplomacy or the War tab to make decisions involving this country.</p>`;
 }
 
 export function updateMapGameState(game) {
   mapGameState = game;
   refreshMapStyles();
+
   if (game) showMapCountry(game.countryCode, game.countryName);
 }
 
