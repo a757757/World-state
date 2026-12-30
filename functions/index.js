@@ -76,12 +76,12 @@ async function locateOrJoin(uid, displayName) {
   await userRef.set({matchId:ref.id,updatedAt:FieldValue.serverTimestamp()},{merge:true});
   return ref.id;
 }
-exports.joinGame=onCall(async request=>{
+exports.joinGame=onCall({ region: "me-central1" }, async request =>{
   const uid=requireUser(request);
   const matchId=await locateOrJoin(uid,request.auth.token.name||request.auth.token.email?.split("@")[0]||"Player");
   return {matchId};
 });
-exports.chooseCountry=onCall(async request=>{
+exports.chooseCountry=onCall({ region: "me-central1" }, async request =>{
   const uid=requireUser(request), code=request.data?.code;
   fail(typeof code==="string" && Object.prototype.hasOwnProperty.call(COUNTRIES,code),"invalid-argument","Invalid country.");
   const userSnap=await db.collection("users").doc(uid).get();
@@ -102,7 +102,7 @@ exports.chooseCountry=onCall(async request=>{
   });
   return {success:true};
 });
-exports.performAction=onCall(async request=>{
+exports.performAction=onCall({ region: "me-central1" }, async request =>{
   const uid=requireUser(request), action=request.data?.action, value=request.data?.value;
   const userSnap=await db.collection("users").doc(uid).get();
   fail(userSnap.exists && userSnap.data().matchId,"failed-precondition","No active world.");
@@ -201,7 +201,7 @@ exports.performAction=onCall(async request=>{
   });
   return {success:true};
 });
-exports.advanceMonth=onCall(async request=>{
+exports.advanceMonth=onCall({ region: "me-central1" }, async request =>{
   const uid=requireUser(request);
   const userSnap=await db.collection("users").doc(uid).get();
   fail(userSnap.exists&&userSnap.data().matchId,"failed-precondition","No active world.");
