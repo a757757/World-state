@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 
 import {
   getAuth,
@@ -46,6 +47,12 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+const functions = getFunctions(app);
+const callable = name => httpsCallable(functions, name);
+export const callJoinGame = async () => (await callable("joinGame")({})).data;
+export const callChooseCountry = async code => (await callable("chooseCountry")({ code })).data;
+export const callPerformAction = async (action, value) => (await callable("performAction")({ action, value })).data;
+export const callAdvanceMonth = async () => (await callable("advanceMonth")({})).data;
 
 export {
   createUserWithEmailAndPassword,
