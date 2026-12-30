@@ -1,44 +1,19 @@
-# WORLDSTATE backend deployment
+# WORLDSTATE — Firebase Spark deployment
 
-The browser now reads match documents from Firestore, but all world mutations are handled by authenticated Firebase callable functions. Direct client writes to `matches` and `users` are denied by `firestore.rules`.
+WORLDSTATE now uses Firebase Spark (free) and does not require Cloud Functions.
 
-## Deploy the backend
+## What changed
+- Multiplayer actions run in the browser and write shared state to Cloud Firestore.
+- Authentication and real-time match subscriptions remain on Firebase.
+- The website creates worlds, joins players, assigns countries, submits government actions and advances the monthly simulation directly through Firestore transactions.
+- No Cloud Functions are deployed or required.
 
-Deploy this branch's backend before merging the Netlify preview or expecting game actions to work.
+## Apply the Firestore rules
+Open Firebase Console → Firestore Database → Rules, replace the rules with the contents of \`firestore.rules\`, and click Publish.
 
-1. Open a terminal in the repository root (for example, GitHub Codespaces).
-2. Install the Firebase CLI if it is not already installed:
+The frontend will be served by the existing Netlify deployment when this branch is merged/deployed.
 
-   ```bash
-   npm install -g firebase-tools
-   ```
+## Important limitations
+Spark supports multiplayer within Firestore's free quotas. Because the game logic runs in each player's browser, determined players can manipulate requests or game state. The rules restrict access to authenticated users and world members, but they cannot provide the same trusted validation as Cloud Functions. Do not treat this version as cheat-proof.
 
-3. Sign in and select the existing Firebase project:
-
-   ```bash
-   firebase login
-   firebase use worldstate-b6704
-   ```
-
-4. Deploy the callable functions and Firestore security rules together:
-
-   ```bash
-   firebase deploy --only functions,firestore:rules
-   ```
-
-The callable functions are configured for the Doha region (me-central1), matching the Firestore location selected for this project. The Functions runtime is Node.js 22. Firebase will install the dependencies from `functions/package.json`.
-
-**Billing requirement:** deploying Cloud Functions generally requires the Firebase project to be on the Blaze (pay-as-you-go) plan. Check the Firebase console's usage and budget alerts before enabling billing. The code does not call paid AI services or external AI APIs.
-
-## What the backend validates
-
-- Authentication is required for every callable.
-- Match joining and country selection are performed transactionally on the server.
-- A player can submit decisions only for the country assigned to their account.
-- Budget allocations, policies, minister appointments, diplomacy, defence settings, conscription, and abstract conflict decisions are validated server-side.
-- Only the match host can advance the simulation, with a server-side cooldown.
-- Browser clients cannot create, update, or delete match or user documents directly.
-
-## Verification
-
-GitHub Actions runs JavaScript syntax checks for the browser modules and Cloud Functions. After deploying, test with two separate accounts or browsers: join the same world, choose different countries, submit a decision from each account, and confirm both clients receive the same live state. Confirm a non-host cannot advance the month and a player cannot submit an action for another country's state.
+Firestore free quotas currently include daily read/write limits and 1 GiB storage; check Firebase's current usage page for the exact project allowance.
