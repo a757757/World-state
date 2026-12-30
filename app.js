@@ -16,7 +16,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from "./firebase.js";
+} from "./firebase.js?v=20261230-1";
 
 import {
   COUNTRIES,
