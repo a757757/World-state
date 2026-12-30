@@ -1,605 +1,276 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const { START_YEAR, COUNTRIES, MINISTER_ROLES, INITIAL_MINISTERS, POLICY_DATA } = require("./game-data");
 
 initializeApp();
-
 const db = getFirestore();
-
-const COUNTRIES = {
-  FRA: ["France", "🇫🇷", 1.1, 100, 112, 1.8, 7.5],
-  DEU: ["Germany", "🇩🇪", 1.2, 110, 65, 2.2, 5.9],
-  USA: ["United States", "🇺🇸", 28, 200, 120, 2.7, 4.2],
-  GBR: ["United Kingdom", "🇬🇧", 3.5, 90, 100, 2.5, 4.5],
-  JOR: ["Jordan", "🇯🇴", 0.05, 55, 90, 2, 21],
-  QAT: ["Qatar", "🇶🇦", 0.22, 150, 45, 1.5, 0.2],
-  PSE: ["Palestine", "🇵🇸", 0.02, 15, 45, 8, 25],
-  LBN: ["Lebanon", "🇱🇧", 0.03, 12, 150, 15, 11],
-  SYR: ["Syria", "🇸🇾", 0.02, 10, 60, 25, 20],
-  CHN: ["China", "🇨🇳", 18, 180, 85, 0.5, 5.1],
-  RUS: ["Russia", "🇷🇺", 2.2, 80, 20, 8, 2.5],
-  JPN: ["Japan", "🇯🇵", 4.2, 95, 250, 2.5, 2.6],
-  IND: ["India", "🇮🇳", 3.9, 90, 82, 4.5, 7.5],
-  TUR: ["Turkey", "🇹🇷", 1.1, 50, 30, 35, 9],
-  BRA: ["Brazil", "🇧🇷", 2.2, 65, 85, 4.5, 7],
-  CAN: ["Canada", "🇨🇦", 2.1, 85, 105, 2.1, 6.5],
-  SAU: ["Saudi Arabia", "🇸🇦", 1.1, 120, 30, 2, 3.5]
-};
-
-const ROLES = [
-  "Finance",
-  "Foreign Affairs",
-  "Defence",
-  "Interior",
-  "Education",
-  "Health",
-  "Industry",
-  "Infrastructure"
-];
+const MAX_PLAYERS = Object.keys(COUNTRIES).length;
 
 function requireUser(request) {
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Please sign in first.");
-  }
-
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in first.");
   return request.auth.uid;
 }
-
-function newCountry(code) {
-  const c = COUNTRIES[code];
-
+function fail(condition, code, message) {
+  if (!condition) throw new HttpsError(code, message);
+}
+function bounded(value, min, max, fallback=min) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+function makeCountry(code) {
+  const s = COUNTRIES[code];
   return {
-    code,
-    name: c[0],
-    flag: c[1],
-
-    economy: {
-      gdp: c[2],
-      treasury: c[3],
-      debt: c[4],
-      inflation: c[5],
-      unemployment: c[6],
-      growth: 2
-    },
-
-    politics: {
-      approval: 55,
-      stability: 70,
-      parliament: 55
-    },
-
-    government: {
-      ministers: ROLES.map((role, i) => ({
-        role,
-        name: ["Alex Morgan", "Samira Hassan", "Daniel Reed",
-          "Omar Khalil", "Maya Laurent", "James Wilson",
-          "Sarah Bennett", "Adam Clarke"][i],
-        competence: 65 + i * 3,
-        loyalty: 70 + i * 2
-      }))
-    },
-
-    defence: {
-      budget: 15,
-      readiness: 55,
-      morale: 65,
-      leadership: 60,
-      manpower: 100,
-      conscription: 0
-    },
-
-    development: {
-      education: 50,
-      healthcare: 50,
-      infrastructure: 50,
-      industry: 50
-    },
-
-    diplomacy: {
-      standing: 50,
-      relations: {},
-      agreements: [],
-      sanctions: []
-    },
-
-    policies: [],
-    wars: [],
-    activity: []
+    code, name:s.name, flag:s.flag,
+    economy:{gdp:s.gdp,growth:0,treasury:s.treasury,inflation:s.inflation,unemployment:s.unemployment,debt:s.debt,trade:s.trade},
+    politics:{approval:s.approval,stability:s.stability,parliament:s.parliament,electionMonths:s.electionCycle},
+    development:{education:50,healthcare:50,infrastructure:50,industry:50},
+    budget:{defence:15,education:12,healthcare:12,infrastructure:12,industry:12,reserve:37},
+    government:{ministers:JSON.parse(JSON.stringify(INITIAL_MINISTERS)),reforms:[]},
+    diplomacy:{standing:50,relations:{...(s.relations||{})},agreements:[]},
+    defence:{budget:15,readiness:50,morale:65,leadership:60,manpower:100,conscription:0},
+    wars:[],activity:[{message:"The government has taken office.",date:START_YEAR+"-01"}]
   };
 }
-
-function initialCountries() {
-  const result = {};
-
-  for (const code of Object.keys(COUNTRIES)) {
-    result[code] = newCountry(code);
+function makeWorld(uid, displayName) {
+  const countries={};
+  for (const code of Object.keys(COUNTRIES)) countries[code]=makeCountry(code);
+  return {
+    status:"open",host:uid,year:START_YEAR,month:1,
+    players:{[uid]:{displayName:String(displayName||"Player").slice(0,50),country:null,joinedAt:Date.now()}},
+    ownership:{},countries,events:[],conflicts:[],
+    history:[{message:"A new world simulation has begun.",date:START_YEAR+"-01"}],
+    createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()
+  };
+}
+async function locateOrJoin(uid, displayName) {
+  const userRef=db.collection("users").doc(uid);
+  const userSnap=await userRef.get();
+  const saved=userSnap.exists ? userSnap.data().matchId : null;
+  if (saved) {
+    const savedRef=db.collection("matches").doc(saved);
+    const savedSnap=await savedRef.get();
+    if (savedSnap.exists && savedSnap.data().status==="open" && savedSnap.data().players?.[uid]) return saved;
   }
-
-  return result;
-}
-
-function addActivity(country, message) {
-  country.activity.unshift({
-    message,
-    date: new Date().toISOString()
-  });
-
-  country.activity = country.activity.slice(0, 40);
-}
-
-async function findOrCreateMatch(uid) {
-  const existing = await db.collection("matches")
-    .where("status", "==", "active")
-    .limit(20)
-    .get();
-
-  for (const match of existing.docs) {
-    const data = match.data();
-
-    if (Object.keys(data.players || {}).length < 17) {
-      return match.id;
+  const candidates=await db.collection("matches").where("status","==","open").limit(20).get();
+  for (const candidate of candidates.docs) {
+    const joined=await db.runTransaction(async tx=>{
+      const snap=await tx.get(candidate.ref);
+      if(!snap.exists) return false;
+      const world=snap.data(), players=world.players||{};
+      if(world.status!=="open" || Object.keys(players).length>=MAX_PLAYERS) return false;
+      if(players[uid]) return true;
+      tx.update(candidate.ref,{
+        ["players."+uid]:{displayName:String(displayName||"Player").slice(0,50),country:null,joinedAt:Date.now()},
+        updatedAt:FieldValue.serverTimestamp()
+      });
+      return true;
+    });
+    if(joined) {
+      await userRef.set({matchId:candidate.id,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+      return candidate.id;
     }
   }
-
-  const ref = db.collection("matches").doc();
-
-  await ref.set({
-    status: "active",
-    createdAt: FieldValue.serverTimestamp(),
-    month: 1,
-    year: 2026,
-    host: uid,
-    players: {},
-    countries: initialCountries(),
-    ownership: {},
-    worldActivity: [{
-      message: "A new WORLDSTATE simulation has begun.",
-      date: new Date().toISOString()
-    }]
-  });
-
+  const ref=db.collection("matches").doc();
+  await ref.set(makeWorld(uid,displayName));
+  await userRef.set({matchId:ref.id,updatedAt:FieldValue.serverTimestamp()},{merge:true});
   return ref.id;
 }
-
-exports.joinGame = onCall(async request => {
-  const uid = requireUser(request);
-
-  const userRef = db.collection("users").doc(uid);
-  const userSnap = await userRef.get();
-
-  let matchId = userSnap.exists ? userSnap.data().matchId : null;
-
-  if (matchId) {
-    const match = await db.collection("matches").doc(matchId).get();
-
-    if (match.exists && match.data().status === "active") {
-      return { matchId };
-    }
-  }
-
-  matchId = await findOrCreateMatch(uid);
-
-  await db.runTransaction(async transaction => {
-    const matchRef = db.collection("matches").doc(matchId);
-    const matchSnap = await transaction.get(matchRef);
-
-    if (!matchSnap.exists || matchSnap.data().status !== "active") {
-      throw new HttpsError("failed-precondition", "This match is unavailable.");
-    }
-
-    const players = matchSnap.data().players || {};
-
-    if (!players[uid]) {
-      players[uid] = {
-        joinedAt: new Date().toISOString(),
-        country: null,
-        displayName: request.auth.token.name || "Player"
-      };
-    }
-
-    transaction.update(matchRef, { players });
-    transaction.set(userRef, {
-      matchId,
-      updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
-  });
-
-  return { matchId };
+exports.joinGame=onCall(async request=>{
+  const uid=requireUser(request);
+  const matchId=await locateOrJoin(uid,request.auth.token.name||request.auth.token.email?.split("@")[0]||"Player");
+  return {matchId};
 });
-
-exports.chooseCountry = onCall(async request => {
-  const uid = requireUser(request);
-  const code = request.data.code;
-
-  if (!COUNTRIES[code]) {
-    throw new HttpsError("invalid-argument", "Invalid country.");
-  }
-
-  const user = await db.collection("users").doc(uid).get();
-
-  if (!user.exists || !user.data().matchId) {
-    throw new HttpsError("failed-precondition", "Join a game first.");
-  }
-
-  const matchRef = db.collection("matches").doc(user.data().matchId);
-
-  await db.runTransaction(async transaction => {
-    const snap = await transaction.get(matchRef);
-
-    if (!snap.exists) {
-      throw new HttpsError("not-found", "Game not found.");
-    }
-
-    const game = snap.data();
-    const players = game.players || {};
-    const ownership = game.ownership || {};
-
-    if (!players[uid]) {
-      throw new HttpsError("permission-denied", "You are not in this game.");
-    }
-
-    if (players[uid].country) {
-      throw new HttpsError("failed-precondition", "You already chose a country.");
-    }
-
-    if (ownership[code]) {
-      throw new HttpsError("already-exists", "That country already has a player.");
-    }
-
-    players[uid].country = code;
-    ownership[code] = uid;
-
-    const country = game.countries[code];
-    addActivity(country, "A new government has taken office.");
-
-    transaction.update(matchRef, {
-      players,
-      ownership,
-      countries: game.countries
-    });
+exports.chooseCountry=onCall(async request=>{
+  const uid=requireUser(request), code=request.data?.code;
+  fail(typeof code==="string" && Object.prototype.hasOwnProperty.call(COUNTRIES,code),"invalid-argument","Invalid country.");
+  const userSnap=await db.collection("users").doc(uid).get();
+  fail(userSnap.exists && userSnap.data().matchId,"failed-precondition","Join a world first.");
+  const ref=db.collection("matches").doc(userSnap.data().matchId);
+  await db.runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    fail(snap.exists,"not-found","World not found.");
+    const world=snap.data(), player=world.players?.[uid];
+    fail(!!player,"permission-denied","You are not a member of this world.");
+    fail(!player.country,"failed-precondition","You have already selected a country.");
+    fail(!world.ownership?.[code],"already-exists","That country has already been selected.");
+    player.country=code;
+    world.ownership=world.ownership||{};
+    world.ownership[code]=uid;
+    world.countries[code].activity.unshift({message:"A new government has taken office.",date:world.year+"-"+String(world.month).padStart(2,"0")});
+    tx.update(ref,{players:world.players,ownership:world.ownership,countries:world.countries,updatedAt:FieldValue.serverTimestamp()});
   });
-
-  return { success: true };
+  return {success:true};
 });
-
-exports.performAction = onCall(async request => {
-  const uid = requireUser(request);
-
-  const { action, value } = request.data || {};
-
-  const user = await db.collection("users").doc(uid).get();
-
-  if (!user.exists || !user.data().matchId) {
-    throw new HttpsError("failed-precondition", "No active game.");
-  }
-
-  const matchRef = db.collection("matches").doc(user.data().matchId);
-
-  await db.runTransaction(async transaction => {
-    const snap = await transaction.get(matchRef);
-
-    if (!snap.exists) {
-      throw new HttpsError("not-found", "Game not found.");
+exports.performAction=onCall(async request=>{
+  const uid=requireUser(request), action=request.data?.action, value=request.data?.value;
+  const userSnap=await db.collection("users").doc(uid).get();
+  fail(userSnap.exists && userSnap.data().matchId,"failed-precondition","No active world.");
+  const ref=db.collection("matches").doc(userSnap.data().matchId);
+  await db.runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    fail(snap.exists,"not-found","World not found.");
+    const world=snap.data(), code=world.players?.[uid]?.country;
+    fail(!!code && !!world.countries?.[code],"failed-precondition","Choose a country first.");
+    const c=world.countries[code], e=c.economy, p=c.politics, date=world.year+"-"+String(world.month).padStart(2,"0");
+    c.activity=c.activity||[];
+    const log=msg=>{c.activity.unshift({message:msg,date});c.activity=c.activity.slice(0,30);};
+    switch(action){
+      case "budget":{
+        fail(value && typeof value==="object" && !Array.isArray(value),"invalid-argument","Invalid budget.");
+        const keys=["defence","education","healthcare","infrastructure","industry","reserve"];
+        fail(Object.keys(value).every(k=>keys.includes(k)),"invalid-argument","Unknown budget category.");
+        const vals=keys.map(k=>Number(value[k]??0));
+        fail(vals.every(v=>Number.isFinite(v)&&v>=0&&v<=100)&&vals.reduce((a,b)=>a+b,0)<=100,"invalid-argument","Budget allocations must total no more than 100%.");
+        c.budget=Object.fromEntries(keys.map((k,i)=>[k,vals[i]])); c.defence.budget=vals[0]; log("The government revised its national budget."); break;
+      }
+      case "policy":{
+        const policy=POLICY_DATA[value];
+        fail(!!policy,"invalid-argument","Unknown policy.");
+        fail(e.treasury>=policy.cost,"failed-precondition","Insufficient treasury funds.");
+        c.government.reforms=c.government.reforms||[];
+        fail(!c.government.reforms.some(x=>x.id===value),"already-exists","This policy has already been introduced.");
+        e.treasury-=policy.cost;
+        c.government.reforms.push({id:value,name:policy.name,remaining:policy.duration,effects:policy.effects,growth:policy.growth,approval:policy.approval});
+        log("Introduced "+policy.name+"."); break;
+      }
+      case "minister":{
+        const {role,name,competence}=value||{};
+        fail(MINISTER_ROLES.includes(role)&&typeof name==="string"&&name.trim().length>=2,"invalid-argument","Enter a valid minister and ministry.");
+        const minister={role,name:name.trim().slice(0,50),competence:bounded(competence,20,100,60),loyalty:70};
+        const i=c.government.ministers.findIndex(x=>x.role===role);
+        if(i>=0)c.government.ministers[i]=minister;else c.government.ministers.push(minister);
+        log(minister.name+" was appointed Minister of "+role+"."); break;
+      }
+      case "diplomacy":{
+        const {target,type}=value||{};
+        fail(COUNTRIES[target]&&target!==code&&world.countries[target],"invalid-argument","Invalid diplomatic target.");
+        c.diplomacy.relations=c.diplomacy.relations||{};
+        const other=world.countries[target], old=Number(c.diplomacy.relations[target]??0);
+        if(type==="improve"){
+          c.diplomacy.relations[target]=Math.min(100,old+5);
+          other.diplomacy.relations[code]=Math.min(100,Number(other.diplomacy.relations[code]||0)+2);
+          log("Diplomatic relations with "+other.name+" improved.");
+        }else if(type==="trade"){
+          c.diplomacy.agreements.push({type:"Trade proposal",partner:other.name,status:"Proposed",date});
+          log("A trade agreement was proposed to "+other.name+".");
+        }else if(type==="condemn"){
+          c.diplomacy.relations[target]=Math.max(-100,old-8);
+          c.diplomacy.standing=Math.max(0,c.diplomacy.standing-1);
+          log("The government publicly condemned "+other.name+".");
+        }else throw new HttpsError("invalid-argument","Unknown diplomatic action.");
+        break;
+      }
+      case "defence":{
+        const amount=Number(value);
+        fail(Number.isFinite(amount)&&amount>=5&&amount<=45,"invalid-argument","Defence allocation must be between 5% and 45%.");
+        c.defence.budget=amount;c.budget.defence=amount;log("Defence budget allocation updated.");break;
+      }
+      case "conscription":{
+        const level=Number(value);
+        fail([0,1,2].includes(level),"invalid-argument","Invalid national service policy.");
+        c.defence.conscription=level;log("National service policy changed.");break;
+      }
+      case "conflict":{
+        const {target,objective,type}=value||{};
+        fail(COUNTRIES[target]&&target!==code&&world.countries[target],"invalid-argument","Invalid target.");
+        fail(["limited","conquest"].includes(type),"invalid-argument","Invalid conflict objective.");
+        c.wars=c.wars||[];world.conflicts=world.conflicts||[];
+        fail(!c.wars.some(w=>w.target===target&&w.status==="active"),"already-exists","There is already an active conflict with this country.");
+        const conflict={id:db.collection("_ids").doc().id,attacker:code,target,objective:String(objective||"Political objective").slice(0,120),type,score:0,exhaustion:0,status:"active",started:date};
+        c.wars.push(conflict);world.conflicts.push(conflict);
+        log("A political conflict was declared involving "+world.countries[target].name+".");break;
+      }
+      case "resolveConflict":{
+        const {conflictId,resolution}=value||{};
+        const conflict=(c.wars||[]).find(x=>x.id===conflictId);
+        fail(conflict&&conflict.status==="awaiting_decision","failed-precondition","No conflict is awaiting a decision.");
+        fail(["withdraw","annex","ceasefire"].includes(resolution),"invalid-argument","Invalid resolution.");
+        if(resolution==="annex"){
+          fail(conflict.type==="conquest","failed-precondition","This conflict does not permit annexation.");
+          const owner=world.ownership?.[conflict.target];
+          if(owner&&world.players[owner]) world.players[owner].country=null;
+          world.ownership=world.ownership||{};world.ownership[conflict.target]=uid;
+        }
+        conflict.status=resolution==="annex"?"annexed":"ended";conflict.resolution=resolution;
+        log("Conflict with "+world.countries[conflict.target].name+" ended: "+resolution+".");break;
+      }
+      default: throw new HttpsError("invalid-argument","Unknown government action.");
     }
-
-    const game = snap.data();
-    const player = game.players?.[uid];
-    const code = player?.country;
-
-    if (!code || !game.countries?.[code]) {
-      throw new HttpsError("failed-precondition", "Choose a country first.");
-    }
-
-    const country = game.countries[code];
-    const economy = country.economy;
-    const politics = country.politics;
-
-    switch (action) {
-      case "budget": {
-        const budget = value;
-
-        if (!budget || typeof budget !== "object") {
-          throw new HttpsError("invalid-argument", "Invalid budget.");
-        }
-
-        const total = Object.values(budget).reduce((a, b) => a + Number(b), 0);
-
-        if (total > 100 || total < 0 ||
-            Object.values(budget).some(v => !Number.isFinite(Number(v)) || Number(v) < 0)) {
-          throw new HttpsError("invalid-argument", "Budget must total 100% or less.");
-        }
-
-        country.budget = budget;
-        country.defence.budget = Number(budget.defence || 0);
-
-        addActivity(country, "The national budget was revised.");
-        break;
-      }
-
-      case "minister": {
-        const { role, name, competence } = value || {};
-        const minister = country.government.ministers.find(m => m.role === role);
-
-        if (!minister || typeof name !== "string" || name.length > 50) {
-          throw new HttpsError("invalid-argument", "Invalid minister appointment.");
-        }
-
-        minister.name = name;
-        minister.competence = Math.max(20, Math.min(100, Number(competence) || 60));
-
-        if (role === "Defence") {
-          country.defence.leadership = minister.competence;
-        }
-
-        addActivity(country, `${role} minister appointed.`);
-        break;
-      }
-
-      case "policy": {
-        const policies = {
-          education: { cost: 12, sector: "education", amount: 8 },
-          healthcare: { cost: 14, sector: "healthcare", amount: 10 },
-          infrastructure: { cost: 18, sector: "infrastructure", amount: 12 },
-          industry: { cost: 16, sector: "industry", amount: 12 },
-          welfare: { cost: 13, sector: null, amount: 0 }
-        };
-
-        const policy = policies[value];
-
-        if (!policy) {
-          throw new HttpsError("invalid-argument", "Unknown policy.");
-        }
-
-        if (economy.treasury < policy.cost) {
-          throw new HttpsError("failed-precondition", "Insufficient treasury.");
-        }
-
-        economy.treasury -= policy.cost;
-
-        if (policy.sector) {
-          country.development[policy.sector] = Math.min(
-            100,
-            country.development[policy.sector] + policy.amount
-          );
-        }
-
-        if (value === "welfare") {
-          politics.approval = Math.min(100, politics.approval + 3);
-        }
-
-        if (value === "industry") {
-          economy.growth += 0.3;
-        }
-
-        addActivity(country, `Policy introduced: ${value}.`);
-        break;
-      }
-
-      case "diplomacy": {
-        const { target, type } = value || {};
-
-        if (!COUNTRIES[target] || target === code) {
-          throw new HttpsError("invalid-argument", "Invalid diplomatic partner.");
-        }
-
-        country.diplomacy.relations[target] =
-          country.diplomacy.relations[target] || 0;
-
-        if (type === "improve") {
-          country.diplomacy.relations[target] = Math.min(
-            100,
-            country.diplomacy.relations[target] + 10
-          );
-          country.diplomacy.standing = Math.min(100, country.diplomacy.standing + 1);
-        } else if (type === "trade") {
-          country.diplomacy.agreements.push({
-            type: "Trade agreement",
-            partner: target,
-            date: new Date().toISOString()
-          });
-          country.economy.growth += 0.15;
-          country.diplomacy.relations[target] += 5;
-        } else if (type === "condemn") {
-          country.diplomacy.relations[target] = Math.max(
-            -100,
-            country.diplomacy.relations[target] - 10
-          );
-          country.diplomacy.standing = Math.max(0, country.diplomacy.standing - 1);
-        } else {
-          throw new HttpsError("invalid-argument", "Unknown diplomatic action.");
-        }
-
-        addActivity(country, `Diplomatic action involving ${target}.`);
-        break;
-      }
-
-      case "conscription": {
-        const level = Number(value);
-
-        if (![0, 1, 2].includes(level)) {
-          throw new HttpsError("invalid-argument", "Invalid conscription level.");
-        }
-
-        country.defence.conscription = level;
-        country.defence.manpower = 100 + level * 15;
-
-        politics.approval = Math.max(0, politics.approval - level * 2);
-
-        addActivity(country, "National service policy changed.");
-        break;
-      }
-
-      case "defence": {
-        const amount = Number(value);
-
-        if (!Number.isFinite(amount) || amount < 5 || amount > 45) {
-          throw new HttpsError("invalid-argument", "Defence budget must be 5–45%.");
-        }
-
-        country.defence.budget = amount;
-        addActivity(country, "Defence budget changed.");
-        break;
-      }
-
-      default:
-        throw new HttpsError("invalid-argument", "Unknown game action.");
-    }
-
-    transaction.update(matchRef, {
-      [`countries.${code}`]: country
-    });
+    tx.update(ref,{countries:world.countries,players:world.players,ownership:world.ownership,conflicts:world.conflicts||[],updatedAt:FieldValue.serverTimestamp()});
   });
-
-  return { success: true };
+  return {success:true};
 });
-
-exports.advanceMonth = onCall(async request => {
-  const uid = requireUser(request);
-
-  const user = await db.collection("users").doc(uid).get();
-
-  if (!user.exists || !user.data().matchId) {
-    throw new HttpsError("failed-precondition", "No active game.");
-  }
-
-  const matchRef = db.collection("matches").doc(user.data().matchId);
-
-  await db.runTransaction(async transaction => {
-    const snap = await transaction.get(matchRef);
-    const game = snap.data();
-
-    if (!game || game.status !== "active") {
-      throw new HttpsError("failed-precondition", "Match unavailable.");
+exports.advanceMonth=onCall(async request=>{
+  const uid=requireUser(request);
+  const userSnap=await db.collection("users").doc(uid).get();
+  fail(userSnap.exists&&userSnap.data().matchId,"failed-precondition","No active world.");
+  const ref=db.collection("matches").doc(userSnap.data().matchId);
+  await db.runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    fail(snap.exists,"not-found","World not found.");
+    const w=snap.data();
+    fail(w.status==="open","failed-precondition","World is unavailable.");
+    fail(w.host===uid,"permission-denied","Only the world host can advance the month.");
+    const last=w.lastAdvance?.toMillis?.()||0;
+    fail(Date.now()-last>=10000,"resource-exhausted","Please wait before advancing again.");
+    if(w.month>=12){w.month=1;w.year++;}else w.month++;
+    for(const c of Object.values(w.countries)){
+      const e=c.economy,p=c.politics,b=c.budget,d=c.development;
+      const finance=c.government.ministers.find(x=>x.role==="Finance");
+      const industry=c.government.ministers.find(x=>x.role==="Industry");
+      const investment=(Number(b.education||0)+Number(b.healthcare||0)+Number(b.infrastructure||0)+Number(b.industry||0))/100;
+      e.growth=0.15+investment*0.45+(Number(industry?.competence||60)-60)*0.003-Math.max(0,e.inflation-5)*0.025;
+      e.gdp=Math.max(0.001,e.gdp*(1+e.growth/100));
+      e.inflation=Math.max(0,e.inflation+(b.defence>30?0.08:-0.015)+(e.debt>120?0.025:0));
+      e.unemployment=Math.max(0.1,e.unemployment-(d.industry/100)*0.08-(d.infrastructure/100)*0.04);
+      const income=e.gdp*0.025, spending=e.gdp*investment*0.018;
+      e.treasury+=income-spending;e.debt=Math.max(0,e.debt+(spending>income?0.25:-0.1));
+      e.trade=Math.max(0,Math.min(100,e.trade+e.growth*0.1));
+      for(const key of Object.keys(d)) d[key]=Math.min(100,d[key]+Number(b[key]||0)*0.008);
+      const reforms=c.government.reforms||[];
+      for(const reform of reforms) if(reform.remaining>0){
+        reform.remaining--;
+        for(const [key,effect] of Object.entries(reform.effects||{})){
+          if(key==="unemployment")e.unemployment=Math.max(0,e.unemployment+effect/12);
+          else if(d[key]!==undefined)d[key]=Math.min(100,d[key]+effect/12);
+        }
+        e.growth+=Number(reform.growth||0)/12;p.approval+=Number(reform.approval||0)/12;
+      }
+      c.government.reforms=reforms.filter(x=>x.remaining>0);
+      const defence=c.government.ministers.find(x=>x.role==="Defence");
+      c.defence.leadership=bounded(defence?.competence,0,100,60);
+      c.defence.readiness=bounded(c.defence.readiness+(c.defence.budget-15)*0.08,0,100);
+      c.defence.manpower=100+c.defence.conscription*15;
+      p.approval=bounded(p.approval+(e.growth>0.3?0.2:-0.2)-Math.max(0,e.inflation-5)*0.04,0,100);
+      p.stability=bounded(p.stability+(p.approval-50)*0.015-Math.max(0,e.unemployment-10)*0.02,0,100);
+      p.electionMonths--;
+      const date=w.year+"-"+String(w.month).padStart(2,"0");
+      if(p.electionMonths<=0){
+        p.electionMonths=48;p.parliament=bounded(p.approval+Math.random()*10-5,10,95);
+        p.approval=bounded(p.approval+(p.parliament-50)*0.08,0,100);
+        c.activity.unshift({message:"A national election was held and parliamentary support was recalculated.",date});
+      }
+      c.activity.unshift({message:"Monthly economic and political simulation completed. Growth: "+Number(e.growth).toFixed(1)+"%.",date});
+      c.activity=c.activity.slice(0,30);
     }
-
-    if (game.host !== uid) {
-      throw new HttpsError("permission-denied", "Only the match host can advance the month.");
+    // Conflict progression is abstract political pressure and national capacity only.
+    w.conflicts=w.conflicts||[];
+    for(const conflict of w.conflicts){
+      if(conflict.status!=="active")continue;
+      const a=w.countries[conflict.attacker],d=w.countries[conflict.target];
+      if(!a||!d)continue;
+      const ac=a.defence.readiness*.25+a.defence.morale*.2+a.defence.leadership*.15+a.politics.stability*.2+a.economy.gdp*.2;
+      const dc=d.defence.readiness*.25+d.defence.morale*.2+d.defence.leadership*.15+d.politics.stability*.2+d.economy.gdp*.2;
+      conflict.score+=bounded((ac-dc)*.035,-8,8);conflict.exhaustion+=2;
+      const local=a.wars.find(x=>x.id===conflict.id);
+      if(conflict.score>=25){conflict.status="awaiting_decision";if(local)local.status="awaiting_decision";}
+      else if(conflict.score<=-25||conflict.exhaustion>=30){conflict.status="ended";conflict.resolution="stalemate";if(local){local.status="ended";local.resolution="stalemate";}}
     }
-
-    const now = Date.now();
-    const lastAdvance = game.lastAdvance?.toMillis?.() || 0;
-
-    if (now - lastAdvance < 15000) {
-      throw new HttpsError("resource-exhausted", "Please wait before advancing again.");
-    }
-
-    const countries = game.countries;
-
-    for (const country of Object.values(countries)) {
-      const e = country.economy;
-      const p = country.politics;
-      const d = country.defence;
-      const budget = country.budget || {
-        defence: 15,
-        education: 15,
-        healthcare: 15,
-        infrastructure: 15,
-        industry: 15,
-        reserve: 25
-      };
-
-      const competence = country.government.ministers.reduce(
-        (sum, minister) => sum + minister.competence,
-        0
-      ) / Math.max(1, country.government.ministers.length);
-
-      const development =
-        Object.values(country.development).reduce((a, b) => a + b, 0) / 400;
-
-      const investment = Number(budget.industry || 0) +
-        Number(budget.infrastructure || 0);
-
-      const economicPressure =
-        Math.max(0, e.debt - 100) * 0.006 +
-        Math.max(0, e.inflation - 5) * 0.03 +
-        Math.max(0, e.unemployment - 10) * 0.02;
-
-      e.growth = Math.max(
-        -8,
-        Math.min(
-          12,
-          1.2 + (competence - 60) * 0.025 +
-          investment * 0.018 +
-          development * 0.5 -
-          economicPressure
-        )
-      );
-
-      e.gdp = Math.max(0.001, e.gdp * (1 + e.growth / 1200));
-
-      e.inflation = Math.max(
-        0,
-        Math.min(100, e.inflation + (e.growth > 3 ? 0.08 : -0.03))
-      );
-
-      e.unemployment = Math.max(
-        0,
-        Math.min(100, e.unemployment - e.growth * 0.025)
-      );
-
-      const spending = Number(budget.defence || 0) +
-        Number(budget.education || 0) +
-        Number(budget.healthcare || 0) +
-        Number(budget.infrastructure || 0) +
-        Number(budget.industry || 0);
-
-      e.treasury += (100 - spending) * 0.04 - 2;
-
-      e.debt = Math.max(0, e.debt + (spending > 80 ? 0.25 : -0.05));
-
-      d.readiness = Math.max(
-        0,
-        Math.min(100, d.readiness + (d.budget - 15) * 0.08)
-      );
-
-      d.morale = Math.max(
-        0,
-        Math.min(100, d.morale + (p.stability - 60) * 0.025)
-      );
-
-      p.stability = Math.max(
-        0,
-        Math.min(
-          100,
-          p.stability + (competence - 60) * 0.015 -
-          Math.max(0, e.inflation - 8) * 0.08
-        )
-      );
-
-      p.approval = Math.max(
-        0,
-        Math.min(
-          100,
-          p.approval + (e.growth - 2) * 0.12 -
-          Math.max(0, e.unemployment - 10) * 0.04
-        )
-      );
-
-      p.parliament = Math.max(
-        0,
-        Math.min(100, p.parliament + (p.approval - p.parliament) * 0.02)
-      );
-    }
-
-    let month = game.month + 1;
-    let year = game.year;
-
-    if (month > 12) {
-      month = 1;
-      year++;
-    }
-
-    transaction.update(matchRef, {
-      countries,
-      month,
-      year,
-      lastAdvance: FieldValue.serverTimestamp(),
-      worldActivity: [{
-        message: `The world simulation has advanced to ${month}/${year}.`,
-        date: new Date().toISOString()
-      }, ...(game.worldActivity || []).slice(0, 49)]
-    });
+    const date=w.year+"-"+String(w.month).padStart(2,"0");
+    w.history.unshift({message:"The world advanced to "+w.month+"/"+w.year+".",date});
+    w.history=w.history.slice(0,100);
+    tx.update(ref,{year:w.year,month:w.month,countries:w.countries,conflicts:w.conflicts,history:w.history,lastAdvance:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
   });
-
-  return { success: true };
+  return {success:true};
 });
