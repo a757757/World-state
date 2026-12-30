@@ -14,6 +14,8 @@ import {
   markTerritorialChange
 } from "./map.js";
 
+import { createLocalAdviser } from "./ai.js";
+
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -28,6 +30,8 @@ let pendingEvent = null;
 let selectedPolicy = null;
 let mapStarted = false;
 let activeTab = "overview";
+let aiAdviser = null;
+let aiBusy = false;
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -180,6 +184,12 @@ function makeGame(code) {
 ========================= */
 
 function initialise() {
+  aiAdviser = createLocalAdviser({
+    onStatus: message => text("aiStatus", message)
+  });
+
+  text("aiStatus", "Local AI downloads when first used");
+
   const countrySelect = $("countrySelect");
 
   if (!countrySelect) {
@@ -1370,7 +1380,7 @@ function renderEvents() {
 }
 
 /* =========================
-   AI ADVISER
+   AI ADVISER — LOCAL AI + FALLBACK
 ========================= */
 
 function sendMessage(sender, message) {
@@ -1381,73 +1391,82 @@ function sendMessage(sender, message) {
   element.className = `chat-message ${sender}`;
 
   const heading = document.createElement("strong");
-  heading.textContent = sender === "user"
-    ? "You"
-    : "WORLDSTATE Adviser";
+  heading.textContent = sender === "user" ? "You" : "WORLDSTATE Adviser";
 
   const paragraph = document.createElement("p");
   paragraph.textContent = message;
 
   element.append(heading, paragraph);
-
   container.append(element);
   container.scrollTop = container.scrollHeight;
 }
 
+function getAdviserContext() {
+  return {
+    country: game.countryName,
+    countryCode: game.countryCode,
+    date: dateString(),
+    leader: game.leader,
+    role: game.role,
+    party: game.party,
+    economy: game.economy,
+    politics: game.politics,
+    government: {
+      budget: game.government.budget,
+      ministers: game.government.ministers
+    },
+    diplomacy: game.diplomacy,
+    policies: game.policies,
+    recentEvents: game.events.slice(0, 6).map(event => ({
+      title: event.title,
+      description: event.description,
+      category: event.category,
+      resolved: event.resolved,
+      choice: event.choice
+    })),
+    territories: game.territories
+  };
+}
+
 async function sendChat() {
   const input = $("chatInput");
-  if (!input || !game) return;
+  const sendButton = $("sendChat");
+
+  if (!input || !game || aiBusy) return;
 
   const message = input.value.trim();
   if (!message) return;
 
-  input.value = "";
+  aiBusy = true;
+  if (sendButton) sendButton.disabled = true;
 
+  input.value = "";
   sendMessage("user", message);
-  text("aiStatus", "Thinking...");
 
   try {
-    const response = await fetch("/api/advisor", {
-      method: "POST",
+    let reply = null;
 
-      headers: {
-        "Content-Type": "application/json"
-      },
-
-      body: JSON.stringify({
-        message,
-        country: game.countryName,
-        date: dateString(),
-        economy: game.economy,
-        politics: game.politics,
-        diplomacy: game.diplomacy,
-        policies: game.policies,
-        events: game.events.slice(0, 8)
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error("AI backend unavailable");
+    if (aiAdviser) {
+      try {
+        reply = await aiAdviser.ask(message, getAdviserContext());
+      } catch (error) {
+        console.warn("WORLDSTATE local AI error:", error);
+      }
     }
 
-    const data = await response.json();
-
-    if (!data.reply) {
-      throw new Error("Empty AI response");
+    if (!reply) {
+      reply = localAdvice(message);
+      text("aiStatus", "Built-in adviser active — local AI unavailable");
     }
 
-    sendMessage("assistant", data.reply);
-    text("aiStatus", "AI connected");
-
+    sendMessage("assistant", reply);
   } catch (error) {
-    console.error(error);
-
-    sendMessage("assistant", localAdvice(message));
-
-    text(
-      "aiStatus",
-      "Local fallback — AI backend not connected"
-    );
+    console.error("WORLDSTATE adviser error:", error);
+    sendMessage("assistant", "I couldn't process that question. Please try again.");
+    text("aiStatus", "Adviser error");
+  } finally {
+    aiBusy = false;
+    if (sendButton) sendButton.disabled = false;
   }
 }
 
@@ -1455,24 +1474,58 @@ function localAdvice(message) {
   const query = message.toLowerCase();
   const economy = game.economy;
   const politics = game.politics;
+  const budget = game.government.budget;
 
-  if (query.includes("education")) {
-    return `Education is currently ${fmt(economy.education)}/100. The National Education Reform costs ${POLICY_DATA.education.cost} treasury units and takes ${POLICY_DATA.education.duration} months in this simulation.`;
+  if (query.includes("education") || query.includes("school")) {
+    const policy = POLICY_DATA.education;
+    let advice = `Education is currently ${fmt(economy.education)}/100. Your education budget allocation is ${fmt(budget.education)}%. `;
+
+    if (policy) {
+      advice += `${policy.name} costs ${fmt(policy.cost)} treasury units and takes ${fmt(policy.duration, 0)} months in this simulation. `;
+    }
+
+    return advice + "Education investment can strengthen long-term skills and productivity, but the benefits take time and compete with other spending priorities.";
   }
 
-  if (query.includes("inflation")) {
-    return `Inflation is ${fmt(economy.inflation)}%. Consider supply-side improvements, targeted household support and carefully managed public spending.`;
+  if (query.includes("inflation") || query.includes("prices")) {
+    let advice = `Inflation is currently ${fmt(economy.inflation)}%. `;
+
+    if (economy.inflation > 8) {
+      advice += "Inflation is high in this simulation. Consider supply-side improvements, targeted support for vulnerable households and carefully managed public spending. Avoid assuming that a single policy will solve it.";
+    } else if (economy.inflation > 4) {
+      advice += "Inflation is elevated. Monitor supply constraints, public spending and the effects of investment. Consider targeted rather than broad-based support.";
+    } else {
+      advice += "Inflation is relatively contained. Monitor price pressures while avoiding policies that create unnecessary demand.";
+    }
+
+    return advice;
   }
 
-  if (query.includes("debt") || query.includes("budget")) {
-    return `Debt is ${fmt(economy.debt)}% of GDP. Your current budget balance is ${fmt(economy.budgetBalance)}. Review spending priorities and the quality of public investment.`;
+  if (query.includes("unemployment") || query.includes("jobs") || query.includes("employment")) {
+    return `Unemployment is ${fmt(economy.unemployment)}%, while economic growth is ${fmt(economy.growth)}%. Your budget allocates ${fmt(budget.industry)}% to industry and ${fmt(budget.infrastructure)}% to infrastructure. Productive investment and business activity may support employment, although results take time.`;
   }
 
-  if (query.includes("election") || query.includes("approval")) {
-    return `Approval is ${fmt(politics.approval)}%, with parliamentary support at ${fmt(politics.parliament)}%. Economic performance and public trust will influence your electoral position.`;
+  if (query.includes("debt") || query.includes("budget") || query.includes("spending") || query.includes("treasury")) {
+    return `Your debt is ${fmt(economy.debt)}% of GDP. Treasury: ${fmt(economy.treasury)}. Current budget balance: ${fmt(economy.budgetBalance)}. Review spending priorities, revenue and the quality of public investment. Persistent deficits can increase debt, while abrupt cuts may weaken services and growth.`;
   }
 
-  return `Your government currently has ${fmt(politics.approval)}% approval and ${fmt(politics.stability)}/100 stability. Assess this decision's fiscal, political, diplomatic and long-term consequences. The external AI service is not connected yet.`;
+  if (query.includes("election") || query.includes("approval") || query.includes("protest") || query.includes("public support")) {
+    return `Government approval is ${fmt(politics.approval)}%, parliamentary support is ${fmt(politics.parliament)}%, public trust is ${fmt(politics.publicTrust)}/100 and protests are at ${fmt(politics.protests)}/100. Economic performance, public services and trust in government all influence your political position.`;
+  }
+
+  if (query.includes("diplomacy") || query.includes("sanction") || query.includes("foreign") || query.includes("relationship")) {
+    return `Your international standing is ${fmt(game.diplomacy.internationalStanding)}/100. You have ${game.diplomacy.sanctions.length} active sanctions. Review the diplomatic and economic consequences of each action, including possible effects on trade and relationships.`;
+  }
+
+  if (query.includes("healthcare") || query.includes("hospital") || query.includes("health")) {
+    return `Healthcare currently scores ${fmt(economy.healthcare)}/100, and healthcare receives ${fmt(budget.healthcare)}% of your budget. Improving access and quality may strengthen public welfare, but consider funding, staffing and implementation capacity.`;
+  }
+
+  if (query.includes("industry") || query.includes("industrial")) {
+    return `Industry currently scores ${fmt(economy.industry)}/100, and receives ${fmt(budget.industry)}% of your budget. Consider workforce skills, infrastructure, access to finance, trade links and the stability of the business environment when planning industrial development.`;
+  }
+
+  return `Your current situation in ${game.countryName}: growth ${fmt(economy.growth)}%, inflation ${fmt(economy.inflation)}%, unemployment ${fmt(economy.unemployment)}%, debt ${fmt(economy.debt)}% of GDP, approval ${fmt(politics.approval)}% and stability ${fmt(politics.stability)}/100. Ask about a specific area such as inflation, employment, debt, education, healthcare, elections or diplomacy for a more focused assessment. This is the built-in rules-based adviser.`;
 }
 
 /* =========================
