@@ -25,7 +25,7 @@ import {
 import {
   initialiseMap,
   updateMapGameState
-} from "./map.js";
+} from "./map.js?v=20270101-1";
 
 const root = document.getElementById("app");
 const MATCHES = collection(db, "matches");
@@ -389,8 +389,9 @@ function renderGame() {
         ["government", "Government"],
         ["diplomacy", "Diplomacy"],
         ["defence", "Defence"],
-        ["conflicts", "Conflicts"],
-        ["world", "World"]
+        ["conflicts", "War Room"],
+        ["news", "World News"],
+        ["world", "World Map"]
       ].map(([id, name]) => `
         <button data-tab="${id}" class="${selectedTab === id ? "active" : ""}">${name}</button>
       `).join("")}
@@ -780,21 +781,44 @@ function renderTab(country) {
     });
   }
 
+  if (selectedTab === "news") {
+    const events=(matchData.events||[]).slice(0,80);
+    const active=(matchData.conflicts||[]).filter(x=>["active","awaiting_decision"].includes(x.status));
+    content.innerHTML=`
+      <div class="section-heading"><div><div class="eyebrow">INTERNATIONAL BROADCAST</div><h1>World News</h1></div><span class="live-indicator">● LIVE GLOBAL FEED</span></div>
+      <div class="news-layout">
+        <section class="news-feed">
+          ${events.map(item=>`
+            <article class="news-item ${esc(item.importance||"normal")}">
+              <div class="news-meta"><span>${esc(item.category||"WORLD")}</span><time>${esc(item.date||"")}</time></div>
+              <h3>${esc(item.headline||item.message||"World development")}</h3>
+              <p>${esc(item.description||"")}</p>
+            </article>
+          `).join("")||'<article class="news-item"><h3>Quiet on the world stage</h3><p>Major international developments will appear here as players make decisions and the simulation advances.</p></article>'}
+        </section>
+        <aside class="news-sidebar">
+          ${panel("Active conflicts",active.map(item=>`
+            <div class="intel-war"><strong>${esc(COUNTRIES[item.attacker]?.name||item.attacker)} vs ${esc(COUNTRIES[item.target]?.name||item.target)}</strong>
+            <small>${esc(item.status)} · ${esc(item.objective)}</small>
+            <div class="progress-track"><div class="progress-fill" style="width:${Math.max(0,Math.min(100,50+Number(item.score||0)*2))}%"></div></div>
+            <small>${esc(item.advantage||"Contested")} · ${Math.round(50+Number(item.score||0)*2)}% attacker progress</small></div>
+          `).join("")||'<p class="muted">No active international conflicts.</p>')}
+          ${panel("World at a glance",`${stat("Countries",Object.keys(COUNTRIES).length)}${stat("Players",Object.keys(matchData.players||{}).length)}${stat("Active conflicts",active.length)}${stat("World date",date+" "+matchData.year)}`)}
+        </aside>
+      </div>`;
+  }
+
   if (selectedTab === "world") {
-    content.innerHTML = `
-      <div class="section-heading"><div><div class="eyebrow">GLOBAL SIMULATION</div><h1>World map</h1></div></div>
+    content.innerHTML=`
+      <div class="section-heading"><div><div class="eyebrow">GLOBAL SIMULATION</div><h1>World map & intelligence</h1></div></div>
+      <div class="map-toolbar"><button id="worldViewBtn" class="secondary active">GLOBAL VIEW</button><button id="regionalViewBtn" class="secondary">REGIONAL VIEW</button><button id="nationalViewBtn" class="secondary">NATIONAL VIEW</button></div>
       <div class="map-panel"><div id="worldMap"></div></div>
-
-      ${panel("Players in this world",
-        Object.entries(matchData.players || {}).map(([uid, player]) => `
-          <div class="list-row">
-            <strong>${esc(player.displayName || "Player")}</strong>
-            <span>${player.country ? esc(COUNTRIES[player.country]?.name || player.country) : "Choosing country"}</span>
-          </div>
-        `).join("")
-      )}
+      <div class="dashboard-grid map-details">
+        ${panel("Selected country",`<h2 id="mapCountryName">${esc(country.name)}</h2><p id="mapCountryInfo" class="muted">Select a country on the map to inspect it.</p><div id="mapCountryStats"></div>`)}
+        ${panel("Global intelligence",`${stat("Countries represented",Object.keys(COUNTRIES).length)}${stat("Player governments",Object.keys(matchData.players||{}).length)}${stat("Active conflicts",(matchData.conflicts||[]).filter(x=>["active","awaiting_decision"].includes(x.status)).length)}${stat("Recorded world events",(matchData.events||[]).length)}<p class="muted">The map updates as the shared simulation changes.</p>`)}
+      </div>
+      ${panel("Players in this world",Object.entries(matchData.players||{}).map(([uid,player])=>`<div class="list-row"><strong>${esc(player.displayName||"Player")}</strong><span>${player.country?esc(COUNTRIES[player.country]?.name||player.country):"Choosing country"}</span></div>`).join(""))}
     `;
-
     initialiseWorldMap(country);
   }
 }
@@ -826,12 +850,7 @@ function initialiseWorldMap(country) {
     territories: { annexed: [] }
   };
 
-  if (!mapInitialised) {
-    initialiseMap(game);
-    mapInitialised = true;
-  } else {
-    updateMapGameState(game);
-  }
+  initialiseMap(game);
 }
 
 onAuthStateChanged(auth, user => {
