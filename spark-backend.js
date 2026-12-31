@@ -177,7 +177,7 @@ export function createSparkBackend(db) {
         }
         default: throw new Error("Unknown government action.");
       }
-      tx.update(ref,{countries:w.countries,players:w.players,ownership:w.ownership,conflicts:w.conflicts||[],updatedAt:serverTimestamp()});
+      tx.update(ref,{countries:w.countries,players:w.players,ownership:w.ownership,conflicts:w.conflicts||[],events:w.events||[],updatedAt:serverTimestamp()});
     });
     return {success:true};
   }
