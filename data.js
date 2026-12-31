@@ -19,7 +19,36 @@ export const COUNTRIES = {
   BRA: { name:"Brazil", flag:"🇧🇷", leader:"President", system:"Federal presidential republic", party:"Governing coalition", gdp:2.2, inflation:4.5, unemployment:7, debt:85, approval:50, stability:65, parliament:50, treasury:65, trade:60, electionCycle:48, relations:{USA:50,CHN:65,DEU:50} },
   CAN: { name:"Canada", flag:"🇨🇦", leader:"Prime Minister", system:"Federal parliamentary democracy", party:"Governing party", gdp:2.1, inflation:2.1, unemployment:6.5, debt:105, approval:48, stability:82, parliament:52, treasury:85, trade:75, electionCycle:48, relations:{USA:85,GBR:70,FRA:65,JPN:60} },
   SAU: { name:"Saudi Arabia", flag:"🇸🇦", leader:"Crown Prince / Prime Minister", system:"Monarchy", party:"Government", gdp:1.1, inflation:2, unemployment:3.5, debt:30, approval:72, stability:82, parliament:85, treasury:120, trade:75, electionCycle:60, relations:{JOR:60,QAT:50,USA:60,CHN:65} }
+
 };
+
+// Additional playable countries. Baseline values are balanced starting estimates.
+const ADDITIONAL_COUNTRIES = [["ALB","Albania"],["DZA","Algeria"],["AGO","Angola"],["ARG","Argentina"],["ARM","Armenia"],["AUS","Australia"],["AUT","Austria"],["AZE","Azerbaijan"],["BHR","Bahrain"],["BGD","Bangladesh"],["BEL","Belgium"],["BOL","Bolivia"],["BIH","Bosnia and Herzegovina"],["BWA","Botswana"],["BGR","Bulgaria"],["KHM","Cambodia"],["CMR","Cameroon"],["CHL","Chile"],["COL","Colombia"],["CRI","Costa Rica"],["HRV","Croatia"],["CUB","Cuba"],["CYP","Cyprus"],["CZE","Czechia"],["DNK","Denmark"],["DOM","Dominican Republic"],["ECU","Ecuador"],["EGY","Egypt"],["ETH","Ethiopia"],["FIN","Finland"],["GHA","Ghana"],["GRC","Greece"],["HUN","Hungary"],["ISL","Iceland"],["IDN","Indonesia"],["IRN","Iran"],["IRQ","Iraq"],["IRL","Ireland"],["ISR","Israel"],["ITA","Italy"],["KAZ","Kazakhstan"],["KEN","Kenya"],["KWT","Kuwait"],["MYS","Malaysia"],["MEX","Mexico"],["MAR","Morocco"],["NPL","Nepal"],["NLD","Netherlands"],["NZL","New Zealand"],["NGA","Nigeria"],["NOR","Norway"],["OMN","Oman"],["PAK","Pakistan"],["PER","Peru"],["PHL","Philippines"],["POL","Poland"],["PRT","Portugal"],["ROU","Romania"],["SEN","Senegal"],["SRB","Serbia"],["SGP","Singapore"],["ZAF","South Africa"],["KOR","South Korea"],["ESP","Spain"],["LKA","Sri Lanka"],["SDN","Sudan"],["SWE","Sweden"],["CHE","Switzerland"],["THA","Thailand"],["TUN","Tunisia"],["UKR","Ukraine"],["ARE","United Arab Emirates"],["URY","Uruguay"],["UZB","Uzbekistan"],["VEN","Venezuela"],["VNM","Vietnam"],["YEM","Yemen"],["ZMB","Zambia"],["ZWE","Zimbabwe"],["AFG","Afghanistan"]];
+
+const countryFlag = code => String.fromCodePoint(
+  ...code.slice(0, 2).split("").map(char => 127397 + char.charCodeAt(0))
+);
+
+for (const [code, name] of ADDITIONAL_COUNTRIES) {
+  COUNTRIES[code] = {
+    name,
+    flag: countryFlag(code),
+    leader: "Head of Government",
+    system: "Republic",
+    party: "Governing administration",
+    gdp: 0.15,
+    inflation: 3,
+    unemployment: 7,
+    debt: 65,
+    approval: 50,
+    stability: 65,
+    parliament: 50,
+    treasury: 60,
+    trade: 45,
+    electionCycle: 48,
+    relations: {}
+  };
+}
 
 export const MINISTER_ROLES = [
   "Finance", "Foreign Affairs", "Defence", "Interior",

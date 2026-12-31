@@ -1,0 +1,21 @@
+name: Validate WORLDSTATE
+on:
+  push:
+    branches: [main, worldstate-multiplayer-fixes]
+  pull_request:
+    branches: [main]
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check app.js
+          node --check firebase.js
+          node --check spark-backend.js
+          node --check data.js
+          node --check map.js
