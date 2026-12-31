@@ -6,7 +6,7 @@ import {
 import {
   getFirestore, collection, doc, onSnapshot
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-import { createSparkBackend } from "./spark-backend.js?v=20261230-3";
+import { createSparkBackend } from "./spark-backend.js?v=20270101-1";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBC_2cg596foJY7J2uexa9bHSiVuBwIqq4",
