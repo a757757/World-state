@@ -222,7 +222,6 @@ export function createSparkBackend(db) {
         const a=w.countries[conflict.attacker],d=w.countries[conflict.target];if(!a||!d)continue;
         const ac=a.defence.readiness*.25+a.defence.morale*.2+a.defence.leadership*.15+a.politics.stability*.2+a.economy.gdp*.2;
         const dc=d.defence.readiness*.25+d.defence.morale*.2+d.defence.leadership*.15+d.politics.stability*.2+d.economy.gdp*.2;
-        conflict.score+=bounded((ac-dc)*.035,-8,8);conflict.exhaustion+=2;
         conflict.score=bounded(conflict.score+bounded((ac-dc)*.035,-8,8),-50,50);
         conflict.exhaustion+=2;
         conflict.advantage=conflict.score>=8?"Attacker advantage":conflict.score<=-8?"Defender advantage":"Contested";
