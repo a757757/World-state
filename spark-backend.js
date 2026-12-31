@@ -140,6 +140,25 @@ export function createSparkBackend(db) {
           if(type==="improve"){c.diplomacy.relations[target]=Math.min(100,old+5);other.diplomacy.relations[code]=Math.min(100,Number(other.diplomacy.relations[code]||0)+2);log("Diplomatic relations with "+other.name+" improved.");}
           else if(type==="trade"){c.diplomacy.agreements.push({type:"Trade proposal",partner:other.name,status:"Proposed",date});log("A trade agreement was proposed to "+other.name+".");}
           else if(type==="condemn"){c.diplomacy.relations[target]=Math.max(-100,old-8);c.diplomacy.standing=Math.max(0,c.diplomacy.standing-1);log("The government publicly condemned "+other.name+".");}
+          else if(type==="alliance"){
+            c.diplomacy.agreements=c.diplomacy.agreements||[];other.diplomacy.agreements=other.diplomacy.agreements||[];
+            fail(!c.diplomacy.agreements.some(x=>x.type==="Strategic Alliance"&&x.partner===other.name&&x.status==="Active"),"A strategic alliance already exists with this country.");
+            c.diplomacy.agreements.push({type:"Strategic Alliance",partner:other.name,status:"Active",date});
+            other.diplomacy.agreements.push({type:"Strategic Alliance",partner:c.name,status:"Active",date});
+            c.diplomacy.relations[target]=Math.min(100,old+20);other.diplomacy.relations=other.diplomacy.relations||{};other.diplomacy.relations[code]=Math.min(100,Number(other.diplomacy.relations[code]||0)+20);
+            c.economy.trade=Math.min(100,c.economy.trade+3);other.economy.trade=Math.min(100,other.economy.trade+3);
+            log("A strategic alliance was established with "+other.name+".");
+            addWorldEvent(w,{category:"DIPLOMACY",importance:"critical",headline:c.name+" establishes a strategic alliance with "+other.name,description:"A bilateral strategic partnership has been recorded, strengthening diplomatic relations and trade between both countries."});
+          }
+          else if(type==="sanction"){
+            other.diplomacy.sanctions=other.diplomacy.sanctions||[];
+            fail(!other.diplomacy.sanctions.some(x=>x.from===c.name&&x.status==="Active"),"Your country already has active sanctions against this target.");
+            other.diplomacy.sanctions.push({from:c.name,status:"Active",date,reason:"Government-imposed economic sanctions"});
+            other.economy.trade=Math.max(0,other.economy.trade-10);c.diplomacy.relations[target]=Math.max(-100,old-15);
+            c.diplomacy.standing=Math.max(0,c.diplomacy.standing-2);
+            log("Economic sanctions were imposed on "+other.name+".");
+            addWorldEvent(w,{category:"ECONOMIC SANCTIONS",importance:"critical",headline:c.name+" imposes economic sanctions on "+other.name,description:"Trade restrictions have been recorded in the simulation. "+other.name+"'s trade index has fallen and diplomatic tensions have increased."});
+          }
           else throw new Error("Unknown diplomatic action.");break;
         }
         case "defence":{
