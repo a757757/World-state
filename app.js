@@ -625,6 +625,8 @@ function renderTab(country) {
                 <option value="improve">Improve relations</option>
                 <option value="trade">Propose trade agreement</option>
                 <option value="condemn">Publicly condemn</option>
+                <option value="alliance">Establish strategic alliance</option>
+                <option value="sanction">Impose economic sanctions</option>
               </select>
             </label>
             <button class="primary" type="submit">SUBMIT DIPLOMATIC ACTION</button>
