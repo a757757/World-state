@@ -445,6 +445,7 @@ function renderGame() {
 
 function renderTab(country) {
   const content = $("gameContent");
+  const worldMonthName = new Date(matchData.year, matchData.month - 1).toLocaleString("en", { month: "long" });
 
   if (selectedTab === "overview") {
     content.innerHTML = `
@@ -712,73 +713,49 @@ function renderTab(country) {
   }
 
   if (selectedTab === "conflicts") {
-    const foreign = Object.entries(COUNTRIES).filter(
-      ([code]) => code !== country.code
-    );
-
-    content.innerHTML = `
-      <div class="section-heading"><div><div class="eyebrow">INTERNATIONAL CRISES</div><h1>Conflicts and objectives</h1></div></div>
-
-      <div class="dashboard-grid">
-        ${panel("Declare a political objective", `
+    const foreign=Object.entries(COUNTRIES).filter(([code])=>code!==country.code);
+    const allConflicts=matchData.conflicts||[];
+    const activeConflicts=allConflicts.filter(x=>["active","awaiting_decision"].includes(x.status));
+    const conflictCard=item=>{
+      const attacker=COUNTRIES[item.attacker]?.name||item.attacker;
+      const defender=COUNTRIES[item.target]?.name||item.target;
+      const progress=Math.max(0,Math.min(100,50+Number(item.score||0)));
+      const involved=item.attacker===country.code||item.target===country.code;
+      return `
+        <article class="war-card">
+          <div class="war-card-head"><span class="eyebrow">${esc(item.status||"ACTIVE")}</span><strong>${esc(attacker)} <span>VS</span> ${esc(defender)}</strong></div>
+          <p class="war-objective"><b>Objective:</b> ${esc(item.objective||"Not specified")}</p>
+          <div class="war-progress-label"><span>Defender</span><strong>${esc(item.advantage||"Contested")}</strong><span>Attacker</span></div>
+          <div class="war-progress"><div class="war-progress-defender" style="width:${100-progress}%"></div><div class="war-progress-attacker" style="width:${progress}%"></div></div>
+          <div class="war-stats"><span>Attacker position: ${Math.round(progress)}%</span><span>Exhaustion: ${Number(item.exhaustion||0)}/30</span><span>Started: ${esc(item.started||"—")}</span></div>
+          ${item.status==="awaiting_decision"&&involved?`<div class="action-grid war-actions"><button class="secondary" data-resolution="withdraw" data-conflict="${esc(item.id)}">WITHDRAW</button><button class="secondary" data-resolution="ceasefire" data-conflict="${esc(item.id)}">CEASEFIRE</button>${item.attacker===country.code&&item.type==="conquest"?`<button class="danger" data-resolution="annex" data-conflict="${esc(item.id)}">ANNEX</button>`:""}</div>`:""}
+        </article>`;
+    };
+    content.innerHTML=`
+      <div class="section-heading"><div><div class="eyebrow">GLOBAL CONFLICT MONITOR</div><h1>War Room</h1></div><span class="live-indicator">● GLOBAL INTELLIGENCE</span></div>
+      <div class="dashboard-grid war-summary">
+        ${panel("Active conflicts",`<div class="big-number">${activeConflicts.length}</div><p>Conflicts currently affecting the world.</p>`)}
+        ${panel("Your country's involvement",`<div class="big-number">${allConflicts.filter(x=>x.attacker===country.code||x.target===country.code).length}</div><p>Wars and crises involving your government.</p>`)}
+      </div>
+      <div class="dashboard-grid war-room-grid">
+        ${panel("Declare a political objective",`
           <form id="conflictForm">
-            <label class="field-label">Country
-              <select name="target">
-                ${foreign.map(([code, item]) =>
-                  `<option value="${code}">${esc(item.flag)} ${esc(item.name)}</option>`
-                ).join("")}
-              </select>
-            </label>
-            <label class="field-label">Objective
-              <input name="objective" maxlength="120" required placeholder="Describe the political objective">
-            </label>
-            <label class="field-label">Resolution framework
-              <select name="type">
-                <option value="limited">Limited objective and withdrawal</option>
-                <option value="conquest">Conquest and annexation</option>
-              </select>
-            </label>
+            <label class="field-label">Target country<select name="target">${foreign.map(([code,item])=>`<option value="${code}">${esc(item.flag)} ${esc(item.name)}</option>`).join("")}</select></label>
+            <label class="field-label">Political objective<input name="objective" maxlength="120" required placeholder="Describe the political objective"></label>
+            <label class="field-label">Resolution framework<select name="type"><option value="limited">Limited objective and withdrawal</option><option value="conquest">Conquest and annexation</option></select></label>
             <button class="primary" type="submit">DECLARE OBJECTIVE</button>
           </form>
-          <p class="muted">Conflict outcomes are abstract political simulations, not tactical military instructions.</p>
+          <p class="muted">War outcomes are abstract national-level simulations. No tactical military instructions are modelled.</p>
         `)}
-
-        ${panel("Your conflicts",
-          (country.wars || []).map(conflict => `
-            <div class="list-row">
-              <strong>${esc(COUNTRIES[conflict.target]?.name || conflict.target)}</strong>
-              <span>${esc(conflict.status)} · ${esc(conflict.objective)}</span>
-            </div>
-            ${conflict.status === "awaiting_decision" ? `
-              <div class="action-grid">
-                <button class="secondary" data-resolution="withdraw" data-conflict="${esc(conflict.id)}">WITHDRAW</button>
-                ${conflict.type === "conquest" ? `<button class="secondary" data-resolution="annex" data-conflict="${esc(conflict.id)}">ANNEX</button>` : ""}
-                <button class="secondary" data-resolution="ceasefire" data-conflict="${esc(conflict.id)}">CEASEFIRE</button>
-              </div>
-            ` : ""}
-          `).join("") || `<p class="muted">No conflicts recorded.</p>`
-        )}
+        ${panel("How the war simulation works",`<p class="muted">Each month, national readiness, morale, leadership, political stability and economic capacity contribute to an abstract balance score. Both governments can see the same public status. Exhaustion rises over time and decisive outcomes trigger a political resolution.</p>`)}
       </div>
+      <h2 class="subheading">Active conflicts worldwide</h2>
+      <div class="war-list">${activeConflicts.map(conflictCard).join("")||'<p class="muted">No active conflicts. The international situation is currently stable.</p>'}</div>
+      <h2 class="subheading">Conflict history</h2>
+      <div class="war-list">${allConflicts.filter(x=>!["active","awaiting_decision"].includes(x.status)).map(conflictCard).join("")||'<p class="muted">No conflicts have concluded yet.</p>'}</div>
     `;
-
-    $("conflictForm").onsubmit = event => {
-      event.preventDefault();
-
-      const form = new FormData(event.currentTarget);
-
-      runAction("conflict", {
-        target: form.get("target"),
-        objective: form.get("objective"),
-        type: form.get("type")
-      });
-    };
-
-    content.querySelectorAll("[data-resolution]").forEach(button => {
-      button.onclick = () => runAction("resolveConflict", {
-        conflictId: button.dataset.conflict,
-        resolution: button.dataset.resolution
-      });
-    });
+    $("conflictForm").onsubmit=event=>{event.preventDefault();const form=new FormData(event.currentTarget);runAction("conflict",{target:form.get("target"),objective:form.get("objective"),type:form.get("type")});};
+    content.querySelectorAll("[data-resolution]").forEach(button=>{button.onclick=()=>runAction("resolveConflict",{conflictId:button.dataset.conflict,resolution:button.dataset.resolution});});
   }
 
   if (selectedTab === "news") {
@@ -803,7 +780,7 @@ function renderTab(country) {
             <div class="progress-track"><div class="progress-fill" style="width:${Math.max(0,Math.min(100,50+Number(item.score||0)*2))}%"></div></div>
             <small>${esc(item.advantage||"Contested")} · ${Math.round(50+Number(item.score||0)*2)}% attacker progress</small></div>
           `).join("")||'<p class="muted">No active international conflicts.</p>')}
-          ${panel("World at a glance",`${stat("Countries",Object.keys(COUNTRIES).length)}${stat("Players",Object.keys(matchData.players||{}).length)}${stat("Active conflicts",active.length)}${stat("World date",date+" "+matchData.year)}`)}
+          ${panel("World at a glance",`${stat("Countries",Object.keys(COUNTRIES).length)}${stat("Players",Object.keys(matchData.players||{}).length)}${stat("Active conflicts",active.length)}${stat("World date",worldMonthName+" "+matchData.year)}`)}
         </aside>
       </div>`;
   }
