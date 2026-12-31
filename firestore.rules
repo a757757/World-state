@@ -7,8 +7,10 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
-      allow create, update: if signedIn() && request.auth.uid == userId
+      allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(['matchId', 'updatedAt']);
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matchId', 'updatedAt']);
       allow delete: if false;
     }
 
