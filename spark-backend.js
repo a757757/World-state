@@ -36,6 +36,11 @@ const makeWorld = (uid, displayName) => {
   };
 };
 
+const addWorldEvent = (world,event) => {
+  world.events=Array.isArray(world.events)?world.events:[];
+  world.events.unshift({id:crypto.randomUUID(),category:event.category||"WORLD",headline:String(event.headline||"World development").slice(0,140),description:String(event.description||"").slice(0,500),date:event.date||(world.year+"-"+String(world.month).padStart(2,"0")),importance:event.importance||"normal",conflictId:event.conflictId||null,createdAt:Date.now()});
+  world.events=world.events.slice(0,150);
+};
 export function createSparkBackend(db) {
   async function getMatchId(uid) {
     const snap = await getDoc(doc(db,"users",uid));
@@ -148,21 +153,26 @@ export function createSparkBackend(db) {
         case "conflict":{
           const {target,objective,type}=value||{};fail(COUNTRIES[target]&&target!==code&&w.countries[target],"Invalid target.");
           fail(["limited","conquest"].includes(type),"Invalid conflict objective.");
-          c.wars=c.wars||[];w.conflicts=w.conflicts||[];
-          fail(!c.wars.some(x=>x.target===target&&x.status==="active"),"There is already an active conflict with this country.");
-          const conflict={id:crypto.randomUUID(),attacker:code,target,objective:String(objective||"Political objective").slice(0,120),type,score:0,exhaustion:0,status:"active",started:date};
-          c.wars.push(conflict);w.conflicts.push(conflict);log("A political conflict was declared involving "+w.countries[target].name+".");break;
+          w.conflicts=w.conflicts||[];
+          fail(!w.conflicts.some(x=>x.status==="active"&&((x.attacker===code&&x.target===target)||(x.attacker===target&&x.target===code))),"There is already an active conflict between these countries.");
+          const opponent=w.countries[target],conflict={id:crypto.randomUUID(),attacker:code,target,objective:String(objective||"Political objective").slice(0,120),type,score:0,exhaustion:0,status:"active",started:date,advantage:"Contested"};
+          c.wars=c.wars||[];opponent.wars=opponent.wars||[];
+          c.wars.push({...conflict,side:"attacker"});opponent.wars.push({...conflict,side:"defender"});w.conflicts.unshift(conflict);
+          addWorldEvent(w,{category:"WAR DECLARATION",importance:"critical",conflictId:conflict.id,headline:w.countries[code].name+" declares war on "+opponent.name,description:"Objective: "+conflict.objective+". The international community has been notified. The conflict is now active."});
+          log("A conflict was declared against "+opponent.name+".");break;
         }
         case "resolveConflict":{
-          const {conflictId,resolution}=value||{}, conflict=(c.wars||[]).find(x=>x.id===conflictId);
-          fail(conflict&&conflict.status==="awaiting_decision","No conflict is awaiting a decision.");
+          const {conflictId,resolution}=value||{},conflict=(w.conflicts||[]).find(x=>x.id===conflictId);
+          fail(conflict&&(conflict.attacker===code||conflict.target===code)&&conflict.status==="awaiting_decision","No conflict is awaiting a decision for your country.");
           fail(["withdraw","annex","ceasefire"].includes(resolution),"Invalid resolution.");
           if(resolution==="annex"){
-            fail(conflict.type==="conquest","This conflict does not permit annexation.");
+            fail(conflict.attacker===code&&conflict.type==="conquest","Only the attacking country can approve annexation under a conquest objective.");
             const owner=w.ownership?.[conflict.target];if(owner&&w.players[owner])w.players[owner].country=null;
             w.ownership=w.ownership||{};w.ownership[conflict.target]=uid;
           }
           conflict.status=resolution==="annex"?"annexed":"ended";conflict.resolution=resolution;
+          for(const participant of [conflict.attacker,conflict.target]){const local=(w.countries[participant]?.wars||[]).find(x=>x.id===conflict.id);if(local){local.status=conflict.status;local.resolution=resolution;}}
+          addWorldEvent(w,{category:"CONFLICT OUTCOME",importance:"critical",conflictId:conflict.id,headline:"Conflict concluded: "+w.countries[conflict.attacker].name+" / "+w.countries[conflict.target].name,description:resolution==="annex"?w.countries[conflict.attacker].name+" has annexed "+w.countries[conflict.target].name+".":"The conflict has concluded with a "+resolution+" agreement."});
           log("Conflict with "+w.countries[conflict.target].name+" ended: "+resolution+".");break;
         }
         default: throw new Error("Unknown government action.");
@@ -179,7 +189,6 @@ export function createSparkBackend(db) {
       const snap=await tx.get(ref);fail(snap.exists(),"World not found.");
       const w=snap.data();fail(w.status==="open","World is unavailable.");
       fail(w.host===uid,"Only the world host can advance the month.");
-      const last=w.lastAdvance?.toMillis?.()||0;fail(Date.now()-last>=10000,"Please wait before advancing again.");
       if(w.month>=12){w.month=1;w.year++;}else w.month++;
       for(const c of Object.values(w.countries)){
         const e=c.economy,p=c.politics,b=c.budget,d=c.development;
@@ -214,13 +223,20 @@ export function createSparkBackend(db) {
         const ac=a.defence.readiness*.25+a.defence.morale*.2+a.defence.leadership*.15+a.politics.stability*.2+a.economy.gdp*.2;
         const dc=d.defence.readiness*.25+d.defence.morale*.2+d.defence.leadership*.15+d.politics.stability*.2+d.economy.gdp*.2;
         conflict.score+=bounded((ac-dc)*.035,-8,8);conflict.exhaustion+=2;
-        const local=a.wars.find(x=>x.id===conflict.id);
-        if(conflict.score>=25){conflict.status="awaiting_decision";if(local)local.status="awaiting_decision";}
-        else if(conflict.score<=-25||conflict.exhaustion>=30){conflict.status="ended";conflict.resolution="stalemate";if(local){local.status="ended";local.resolution="stalemate";}}
+        conflict.score=bounded(conflict.score+bounded((ac-dc)*.035,-8,8),-50,50);
+        conflict.exhaustion+=2;
+        conflict.advantage=conflict.score>=8?"Attacker advantage":conflict.score<=-8?"Defender advantage":"Contested";
+        const attackerProgress=bounded(50+conflict.score,0,100);
+        let updateHeadline="War update: "+a.name+" vs "+d.name;
+        let updateDescription=conflict.advantage+". Abstract conflict progress: "+Math.round(attackerProgress)+"% attacker / "+Math.round(100-attackerProgress)+"% defender. War exhaustion: "+conflict.exhaustion+"/30.";
+        if(conflict.score>=25){conflict.status="awaiting_decision";updateHeadline="Major breakthrough: "+a.name+" gains the advantage over "+d.name;updateDescription="The conflict has reached a decisive stage. Both governments have been notified and a political resolution is now required.";}
+        else if(conflict.score<=-25||conflict.exhaustion>=30){conflict.status="ended";conflict.resolution="stalemate";updateHeadline="Conflict ends without a decisive victory";updateDescription="The conflict between "+a.name+" and "+d.name+" has ended in a stalemate after mounting exhaustion.";}
+        for(const participant of [conflict.attacker,conflict.target]){const local=(w.countries[participant]?.wars||[]).find(x=>x.id===conflict.id);if(local){local.score=conflict.score;local.exhaustion=conflict.exhaustion;local.advantage=conflict.advantage;local.status=conflict.status;local.resolution=conflict.resolution||null;}}
+        addWorldEvent(w,{category:conflict.status==="active"?"WAR UPDATE":"CONFLICT OUTCOME",importance:conflict.status==="active"?"normal":"critical",conflictId:conflict.id,headline:updateHeadline,description:updateDescription});
       }
       const date=w.year+"-"+String(w.month).padStart(2,"0");
       w.history.unshift({message:"The world advanced to "+w.month+"/"+w.year+".",date});w.history=w.history.slice(0,100);
-      tx.update(ref,{year:w.year,month:w.month,countries:w.countries,conflicts:w.conflicts,history:w.history,lastAdvance:serverTimestamp(),updatedAt:serverTimestamp()});
+      tx.update(ref,{year:w.year,month:w.month,countries:w.countries,conflicts:w.conflicts,events:w.events||[],history:w.history,lastAdvance:serverTimestamp(),updatedAt:serverTimestamp()});
     });
     return {success:true};
   }
