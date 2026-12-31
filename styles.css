@@ -688,3 +688,24 @@ p {
     font-size: 17px;
   }
 }
+
+/* WORLDSTATE global intelligence and news */
+.map-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.map-toolbar button.active{border-color:var(--accent);color:var(--accent)}
+.map-details{margin:14px 0}
+#mapCountryName{margin:4px 0 10px;font-size:23px}
+#mapCountryStats{font:11px 'DM Mono',monospace;color:var(--muted)}
+#mapCountryStats p{padding:7px 0;border-bottom:1px solid var(--line)}
+.news-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:14px;align-items:start}
+.news-feed{display:grid;gap:10px}
+.news-item{padding:19px 20px;background:linear-gradient(145deg,#142334,#101925);border:1px solid var(--line);border-left:3px solid #62758b;border-radius:9px}
+.news-item.critical{border-left-color:#ed6579}
+.news-item h3{margin:9px 0 7px;font-size:15px;line-height:1.4}
+.news-item p{margin:0;color:var(--muted);font-size:12px;line-height:1.7}
+.news-meta{display:flex;justify-content:space-between;gap:10px;color:var(--accent);font:9px 'DM Mono',monospace;letter-spacing:1px}
+.news-meta time{color:var(--muted)}
+.news-sidebar{display:grid;gap:14px}
+.intel-war{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.intel-war strong{font-size:12px}
+.intel-war small{font-size:10px;color:var(--muted);line-height:1.5}
+@media(max-width:850px){.news-layout{grid-template-columns:1fr}.map-details{grid-template-columns:1fr}}
